@@ -13311,7 +13311,7 @@ const faceIdOf = (a, r, side) => (a && a.faceIds && a.faceIds[r.id + side]) || r
 const sidesOfR = r => r.sides === 1 ? ['A'] : ['A','B'];
 function rackLab(a, r){ const ss = sidesOfR(r), ids = ss.map(s => faceIdOf(a, r, s)); return ids.some((x, i) => x !== r.id + ss[i]) ? ids.join(' / ') : r.id; }
 function mkFace(a, r, side, g){ const fid = faceIdOf(a, r, side); return Object.assign({key:a.code + '-' + fid, id:fid, orig:r.id + side, renamed:fid !== r.id + side, alm:a.id, rack:r.id, side, mods:r.mods, levels:r.levels, kind:r.kind || 'Estantería'}, g); }
-const faceLab = f => f.renamed ? f.id : 'Est. ' + f.rack + ' · cara ' + f.side;
+const faceLab = f => f.id;
 /* códigos antiguos (antes de renombrar) → nuevos: las etiquetas viejas y el historial siguen funcionando */
 function aliasCode(c){ if (!c || typeof IDX === 'undefined' || !IDX || !IDX.alias) return c; const m = /^(.+)-(\d{2})-(\d+)$/.exec(c); return m && IDX.alias[m[1]] ? IDX.alias[m[1]] + '-' + m[2] + '-' + m[3] : c; }
 const normLog = l => { const c = aliasCode(l.code), t = aliasCode(l.to); return c !== l.code || t !== l.to ? Object.assign({}, l, {code:c, to:t}) : l; };
@@ -13424,9 +13424,14 @@ const M = code => IDX.meta[code];
 const FC = key => IDX.fby[key];
 const cell = code => DB.cells[code];
 const almOf = code => almById(M(code).alm);
+/* en los pasillos verticales el módulo 01 está en el inicio del pasillo (abajo en el plano, a la derecha en la vista frontal) */
+const modRev = f => !!f.v && !f.floor;
+const modPos = (f, mod) => modRev(f) ? f.mods + 1 - mod : mod;
+const modSeq = f => Array.from({length:f.mods}, (_, i) => modPos(f, i + 1));
+const lvlCells = (f, l) => { const ks = f.codes.filter(k => M(k).level === l); return modRev(f) ? ks.reverse() : ks; };
 function xy(code){ const m = M(code), f = FC(m.face), g = IDX.geo[m.alm];
   if (f.floor) { const p = g.floorXY[m.mod - 1]; return {x:p.x + 14, y:p.y + 14}; }
-  if (f.v) return {x:f.px + f.pw/2, y:f.py + (m.mod - .5)*(f.ph/f.mods)};
+  if (f.v) return {x:f.px + f.pw/2, y:f.py + (modPos(f, m.mod) - .5)*(f.ph/f.mods)};
   return {x:f.px + (m.mod - .5)*(f.pw/f.mods), y:f.py + f.ph/2}; }
 const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 const dockDist = code => dist(xy(code), IDX.geo[M(code).alm].dock);
@@ -13570,16 +13575,16 @@ function vMapa(){
   if (f) {
     const cols = 'grid-template-columns:40px repeat(' + f.mods + ',minmax(' + (f.mods > 10 ? 46 : 0) + 'px,1fr))';
     let elev = '<div class="r" style="' + cols + '"><span></span>';
-    for (let m = 1; m <= f.mods; m++) elev += '<span class="hd">M' + pad(m) + '</span>';
+    modSeq(f).forEach(m => { elev += '<span class="hd">M' + pad(m) + '</span>'; });
     elev += '</div>';
     for (let l = f.levels; l >= 1; l--) {
       elev += '<div class="r" style="' + cols + '"><span class="lab">' + (f.floor ? 'Suelo' : 'N' + l) + '</span>';
-      f.codes.filter(k => M(k).level === l).forEach(k => { const c = DB.cells[k], m = M(k);
+      lvlCells(f, l).forEach(k => { const c = DB.cells[k], m = M(k);
         elev += '<button class="cell ' + (AGEV() ? agCellCls(c) : 'st-' + c.state) + (k === UI.cell ? ' sel' : hit.has(k) ? ' hit' : '') + '" data-a="cell" data-code="' + k + '" aria-label="' + k + ' ' + ST[c.state] + (c.of ? ', ' + esc(c.of) : '') + '" title="' + k + (c.of ? ' · ' + esc(c.of + ' · ' + c.client) : '') + '"><b>' + pad(m.mod) + '·' + m.level + '</b><span>' + esc(AGEV() && cellDays(c) !== null ? cellDays(c) + (cellDays(c) === 1 ? ' día' : ' días') : c.of ? (ptOf(c.of) || pedOf(c.of)) + moreTag(c) : ST[c.state]) + '</span></button>'; });
       elev += '</div>';
     }
     elevCard = '<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><button class="navbtn" data-a="faceStep" data-d="-1" aria-label="Estantería anterior">' + ICON.left + '</button>'
-      + '<div style="text-align:center"><h2 style="font-size:18px">' + (f.floor ? 'Palets en suelo' : f.renamed ? esc(f.id) : 'Estantería ' + esc(f.rack) + ' · Cara ' + f.side) + '</h2><div class="muted" style="font-size:13px">' + (f.renamed ? 'Estantería ' + esc(f.rack) + ', cara ' + f.side + ' · ' : '') + (f.floor ? f.mods + ' posiciones' : f.mods + ' módulos × ' + f.levels + ' niveles') + ' · ' + f.codes.length + ' ubicaciones · ' + Math.round(occ(f.codes)*100) + ' % ocupada</div></div>'
+      + '<div style="text-align:center"><h2 style="font-size:18px">' + (f.floor ? 'Palets en suelo' : esc(f.id)) + '</h2><div class="muted" style="font-size:13px">' + (f.floor ? f.mods + ' posiciones' : f.mods + ' módulos × ' + f.levels + ' niveles') + ' · ' + f.codes.length + ' ubicaciones · ' + Math.round(occ(f.codes)*100) + ' % ocupada</div></div>'
       + '<button class="navbtn" data-a="faceStep" data-d="1" aria-label="Estantería siguiente">' + ICON.right + '</button></div>'
       + '<div class="elev">' + elev + '<div class="floorbar"></div></div>'
       + '<div class="legend" style="margin-top:14px">' + (AGEV() ? '<span><i class="ag1"></i>0–5 días</span><span><i class="ag2"></i>6–10 días</span><span><i class="ag3"></i>más de 10 días</span><span><i class="agfree"></i>libre</span><span><i style="background:#F4F4F1;border:1px dashed #C9CBD1"></i>reservada o bloqueada</span>' : Object.keys(ST).map(s => '<span><i class="st-' + s + '"></i>' + ST[s] + '</span>').join('')) + '</div>';
@@ -13643,7 +13648,7 @@ function vUbic(){
   let lastGroup = '';
   const body = slice.map(k => { const c = DB.cells[k], m = M(k), ds = cellDays(c), lm = lastMove(k), fc = FC(m.face);
     let gr = ''; if (m.face !== lastGroup) { lastGroup = m.face; const o = Math.round(occ(fc.codes)*100);
-      gr = '<tr style="background:var(--soft)"><td colspan="9" style="border-top:1px solid var(--line)"><b>' + (fc.floor ? 'Palets en suelo' : fc.renamed ? esc(fc.id) + ' <span class="muted" style="font-weight:400;font-size:13px">(est. ' + esc(fc.rack) + ' cara ' + fc.side + ')</span>' : esc(fc.rack) + ' · Cara ' + fc.side) + '</b><span class="muted" style="margin:0 12px;font-size:13px">' + fc.codes.length + ' ubicaciones · ' + o + ' % ocupada · ' + fc.codes.filter(x => DB.cells[x].state === 'libre').length + ' libres</span><span class="bar"><i style="width:' + o + '%"></i></span></td></tr>'; }
+      gr = '<tr style="background:var(--soft)"><td colspan="9" style="border-top:1px solid var(--line)"><b>' + (fc.floor ? 'Palets en suelo' : esc(fc.id)) + '</b><span class="muted" style="margin:0 12px;font-size:13px">' + fc.codes.length + ' ubicaciones · ' + o + ' % ocupada · ' + fc.codes.filter(x => DB.cells[x].state === 'libre').length + ' libres</span><span class="bar"><i style="width:' + o + '%"></i></span></td></tr>'; }
     return gr + '<tr class="' + (t.sel.has(k) ? 'on' : '') + '"><td><input type="checkbox" data-a="selRow" data-code="' + k + '"' + (t.sel.has(k) ? ' checked' : '') + ' aria-label="Seleccionar ' + k + '"></td>'
       + '<td><button class="link" data-a="goMap" data-code="' + k + '">' + k + '</button></td><td style="color:var(--tx2)">' + (fc.floor ? 'Posición ' + m.mod : 'Mód. ' + pad(m.mod) + ' · Nivel ' + m.level) + '</td><td style="color:var(--tx2)">' + esc(fc.kind) + '</td><td>' + chip(c.state) + '</td>'
       + '<td>' + (hasGoods(c) ? items(c).map(x => '<span class="mono" style="display:block">' + esc(pzTxt(x.of)) + '</span><span class="muted" style="display:block;font-size:12px">' + esc((+x.qty || 0) + ' uds · ' + x.uid) + catChip(x) + '</span>').join('') : '<span class="mono">' + esc(c.reason || '—') + '</span>') + '</td><td>' + esc(c.client || '—') + '</td>'
@@ -13922,7 +13927,7 @@ function printLabels(codes, mode, withQty){
   const lbls = ents.map(([k, c]) => { const m = M(k), f = FC(m.face), a = almOf(k), n = naveById(a.naveId);
     if (mode === 'cont') { const all = IDX.all.filter(x => items(DB.cells[x]).some(y => y.of === c.of)), tot = all.reduce((t, x) => t + items(DB.cells[x]).filter(y => y.of === c.of).reduce((u, y) => u + (+y.qty || 0), 0), 0);
       return '<div class="lb">' + (qr(c.of || c.uid) || '<div class="noqr">QR</div>') + '<div><div class="d" style="font-size:9pt">PEDIDO</div><div class="c" style="font-size:20pt">' + esc(pedOf(c.of)) + '</div><div class="d" style="font-size:9pt;margin-top:1mm">PT</div><div class="c" style="font-size:20pt">' + esc(c.ref || ptOf(c.of)) + '</div><div class="d">' + esc(c.client || '') + (withQty ? ' · <b>' + tot + ' uds</b>' : '') + '</div><div class="x">' + esc(c.of) + ' · ' + (all.length > 1 ? all.length + ' ubicaciones' : 'ubic. ' + k) + ' · ' + fmtD(new Date().toISOString()) + '</div></div></div>'; }
-    return '<div class="lb">' + (qr(k) || '<div class="noqr">QR</div>') + '<div><div class="c">' + k + '</div><div class="d">' + (f.floor ? 'SUELO · POS. ' + m.mod : (f.renamed ? esc(f.id) : 'EST. ' + esc(f.rack) + ' · CARA ' + f.side) + ' · MÓD. ' + pad(m.mod) + ' · NIVEL ' + m.level) + '</div><div class="x">' + esc(a.nombre + ' · ' + (n ? n.code : '')) + '</div></div></div>'; }).join('');
+    return '<div class="lb">' + (qr(k) || '<div class="noqr">QR</div>') + '<div><div class="c">' + k + '</div><div class="d">' + (f.floor ? 'SUELO · POS. ' + m.mod : esc(f.id) + ' · MÓD. ' + pad(m.mod) + ' · NIVEL ' + m.level) + '</div><div class="x">' + esc(a.nombre + ' · ' + (n ? n.code : '')) + '</div></div></div>'; }).join('');
   const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Etiquetas</title><style>body{margin:0;font-family:Arial,sans-serif;background:var(--sf, #fff);color:#000}.wrap{display:grid;grid-template-columns:repeat(2,100mm);gap:4mm;padding:8mm}.lb{border:1px solid #000;height:50mm;display:flex;align-items:center;gap:4mm;padding:4mm;box-sizing:border-box;break-inside:avoid;overflow:hidden}.lb img{width:38mm;height:38mm;flex:none}.noqr{width:38mm;height:38mm;border:1px dashed #000;display:flex;align-items:center;justify-content:center;flex:none}.c{font-size:17pt;font-weight:bold;font-family:monospace;word-break:break-all}.d{font-size:9pt;margin-top:2mm}.x{font-size:8pt;margin-top:2mm;color:#444;font-family:monospace}</style></head><body><div class="wrap">' + lbls + '</div><script>setTimeout(function(){window.print()},400)<\/script></body></html>';
   let w = null; try { w = window.open('', '_blank'); } catch(e) {}
   if (w) { w.document.write(html); w.document.close(); }
@@ -14770,15 +14775,15 @@ function pkView(x){
       + '<div class="pkchips">' + chips + '</div>';
   }
   const f = FC(pk.face), cols = 'grid-template-columns:34px repeat(' + f.mods + ',minmax(48px,1fr))';
-  let grid = '<div class="r" style="' + cols + '"><span></span>'; for (let m = 1; m <= f.mods; m++) grid += '<span class="hd">' + (f.floor ? m : 'M' + pad(m)) + '</span>'; grid += '</div>';
+  let grid = '<div class="r" style="' + cols + '"><span></span>'; modSeq(f).forEach(m => { grid += '<span class="hd">' + (f.floor ? m : 'M' + pad(m)) + '</span>'; }); grid += '</div>';
   for (let l = f.levels; l >= 1; l--) {
     grid += '<div class="r" style="' + cols + '"><span class="lab">' + (f.floor ? 'Suelo' : 'N' + l) + '</span>';
-    f.codes.filter(k => M(k).level === l).forEach(k => { const c = DB.cells[k], m = M(k), ok = pkOk(k, of), rel = ok && c.state !== 'libre';
+    lvlCells(f, l).forEach(k => { const c = DB.cells[k], m = M(k), ok = pkOk(k, of), rel = ok && c.state !== 'libre';
       const txt = c.state === 'libre' ? 'Libre' : rel ? 'Agrupar' : ST[c.state], sub = hasGoods(c) ? items(c).map(it => pzTxt(it.of)).join(' + ') : '';
       grid += '<button type="button" class="pkc ' + (ok ? (rel ? 'rel' : 'ok') : 'no') + (pk.cell === k ? ' on' : '') + '" data-a="pkCell" data-x="' + x + '" data-code="' + k + '"' + (ok ? '' : ' disabled') + ' aria-label="' + esc(k + ': ' + txt + (sub ? ', ' + sub : '')) + '" title="' + esc(k + (sub ? ' · ' + sub : '')) + '"><b>' + (f.floor ? pad(m.mod) : pad(m.mod) + '·' + m.level) + '</b><span>' + esc(txt) + '</span>' + (sub ? '<span class="pkcs">' + esc(sub) + '</span>' : '') + '</button>'; });
     grid += '</div>'; }
   const sel = pk.cell && M(pk.cell) ? pk.cell : null, grp = sel && hasGoods(DB.cells[sel]);
-  return '<div class="pkhd"><div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" class="navbtn" data-a="pkBack" data-x="' + x + '" aria-label="Volver al plano">' + ICON.left + '</button><div><h2>2. Elige el hueco · ' + esc(f.floor ? 'Suelo' : f.id) + '</h2><p class="muted" style="margin:2px 0 0;font-size:13px">' + (f.renamed ? 'Estantería ' + esc(f.rack) + ', cara ' + f.side + ' · ' : '') + (f.floor ? f.mods + ' posiciones' : f.mods + ' módulos × ' + f.levels + ' niveles') + ' · vista de frente</p></div></div>'
+  return '<div class="pkhd"><div class="row" style="gap:8px;flex-wrap:nowrap"><button type="button" class="navbtn" data-a="pkBack" data-x="' + x + '" aria-label="Volver al plano">' + ICON.left + '</button><div><h2>2. Elige el hueco · ' + esc(f.floor ? 'Suelo' : f.id) + '</h2><p class="muted" style="margin:2px 0 0;font-size:13px">' + (f.floor ? f.mods + ' posiciones' : f.mods + ' módulos × ' + f.levels + ' niveles') + ' · vista de frente</p></div></div>'
     + '<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="navbtn" data-a="pkStep" data-x="' + x + '" data-d="-1" aria-label="Pasillo anterior">' + ICON.left + '</button><button type="button" class="navbtn" data-a="pkStep" data-x="' + x + '" data-d="1" aria-label="Pasillo siguiente">' + ICON.right + '</button></div></div>'
     + '<div class="pkgrid">' + grid + (f.floor ? '' : '<div class="floorbar" style="margin-left:38px"></div>') + '</div>'
     + '<div class="legend"><span><i class="pklg free"></i>Libre</span><span><i class="pklg rel"></i>Agrupar con la misma CDA o PT</span><span><i class="pklg full"></i>No disponible</span></div>'
@@ -15892,7 +15897,7 @@ function m3Scene(a, hits){
     }
     const n = f.mods;
     f.codes.forEach(k => { const m = M(k), c = DB.cells[k]; let x0, y0, x1, y1;
-      if (f.v) { const s = f.ph / n; x0 = f.px; x1 = f.px + f.pw; y0 = f.py + (m.mod - 1)*s; y1 = y0 + s; }
+      if (f.v) { const s = f.ph / n; x0 = f.px; x1 = f.px + f.pw; y0 = f.py + (modPos(f, m.mod) - 1)*s; y1 = y0 + s; }
       else { const s = f.pw / n; y0 = f.py; y1 = f.py + f.ph; x0 = f.px + (m.mod - 1)*s; x1 = x0 + s; }
       const z0 = (m.level - 1) * M3_LH;
       P(k, x0 + .6, y0 + .6, x1 - .6, y1 - .6, z0, z0 + M3_LH, 'cel', {c, face:f.key, hit:hits.has(k)}); });
