@@ -254,7 +254,7 @@ nav button.devhid{border:1px dashed #6B7280;opacity:.75}
 .pkhd{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .pkmap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .pksvg{display:block;width:100%;min-width:520px;max-width:900px;height:auto;background:var(--soft);border:2px solid var(--ink2);border-radius:4px}
-.pz{fill:#ECECE8}.pz.z-pasillo{fill:#FBEFC2}.pz.z-muelle{fill:#15181E;stroke:#F2C200;stroke-width:2}.pz.z-pared{fill:#3A3F4A}.pz.z-oficina{fill:#E6E9EF;stroke:#B5B7BD}.pz.z-mesa{fill:#ECECE8;stroke:#B5B7BD;stroke-dasharray:4 3}.pz.z-zona,.pz.z-suelo{fill:#fff;stroke:#3A3F4A;stroke-dasharray:4 3}
+.pz{fill:#ECECE8}.pz.z-pasillo{fill:#FBEFC2}.pz.z-muelle{fill:#15181E;stroke:#F2C200;stroke-width:2}.pz.z-pared{fill:#3A3F4A}.pz.z-oficina{fill:#E6E9EF;stroke:#B5B7BD}.pz.z-mesa{fill:#ECECE8;stroke:#B5B7BD;stroke-dasharray:4 3}.pz.z-lila{fill:#EBDFFA;stroke:#CDB6EF}.pz.z-r1d{fill:#DDEEFF;stroke:#6FA3D8}.pz.z-zona,.pz.z-suelo{fill:#fff;stroke:#3A3F4A;stroke-dasharray:4 3}
 .pzt{font:11px var(--sans);fill:#6B6F78;text-anchor:middle;dominant-baseline:central;pointer-events:none}.pzt.z-pasillo{fill:#6B5600}.pzt.z-muelle{fill:#F2C200;font-weight:600}
 .pkf{cursor:pointer;outline:none}
 .pkf rect{stroke:#3A3F4A;stroke-width:1}
@@ -347,6 +347,8 @@ tr.pedh td{background:var(--soft);border-top:2px solid var(--line2)}
 .zn.t-muelle{background:var(--ink);color:var(--yellow);border:2px solid var(--yellow);border-radius:6px;font-size:12px;font-weight:600;letter-spacing:.04em}
 .zn.t-suelo{background:var(--sf);border:2px dashed var(--ink2);color:var(--tx2);font-weight:600}
 .zn.t-pared{background:var(--ink2);color:#fff}
+.zn.t-r1d{background:#DDEEFF;border:1.5px solid #6FA3D8;border-radius:4px;color:#1F4E7A;font-size:7.8px;font-weight:700;padding:0;white-space:nowrap}
+.zn.t-lila{background:#EBDFFA;border:1px solid #CDB6EF;border-radius:6px;color:#5B3F8C}
 .zn.t-zona{background:var(--sf);border:1px dashed var(--ink2);color:var(--tx2)}
 /* editor del plano */
 .ped{position:relative;margin:0 auto;border:2px solid var(--ink2);border-radius:4px;background-color:var(--soft);background-image:linear-gradient(rgba(21,24,30,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(21,24,30,.07) 1px,transparent 1px);background-size:20px 20px;user-select:none;-webkit-user-select:none}
@@ -13218,6 +13220,9 @@ const EXP_RACKS = [
 /* pasillo sur a la altura de EV4 (y 467–497); las P llegan hasta 18 px antes del pasillo */
 const EXPV = {P1:[90,269], P2:[185,269], P3:[285,269], P4:[385,269], P5:[470,130]};
 const EXPC = {C1:90, C2:185, C3:285, C4:385, C5:470};
+/* P3 (caras P6/P7) empieza más abajo; la cara P2 (P5B) acaba antes para dejar sitio a «Recam 1 día» */
+const EXP_CUT = {P3:52};
+const EXP_CUTF = {P5B:56};
 /* columna derecha, de arriba abajo: EV0, E1, EV1, E2, EV2, E3, EV3, EV4 (8 px entre piezas) */
 const EXPH = {E1:120, E2:232, E3:344};
 const EXPVV = {EV0:{x:706, y:60, h:52}, EV1:{x:706, y:172, h:52}, EV2:{x:706, y:284, h:52}, EV3:{x:706, y:396, h:52}, EV4:{x:706, y:456, h:52}};
@@ -13353,7 +13358,7 @@ function ensureFiveLevels(){
   addLog({type:'Configuración', code:'', note:'Todas las estanterías pasan a 5 alturas (' + n + ' estanterías ampliadas)', user:'Sistema'});
   return true;
 }
-function ensureExpNames(){ const r1 = ensureExpNames0(), r2 = ensureExpCab(), r3 = ensureFiveLevels(), r4 = ensureNoC1(); return r1 || r2 || r3 || r4; }
+function ensureExpNames(){ const r1 = ensureExpNames0(), r2 = ensureExpCab(), r3 = ensureFiveLevels(), r4 = ensureDist(); return r1 || r2 || r3 || r4; }
 function ensureExpNames0(){
   const a = DB.alms.find(x => x.layout === 'exp'); if (!a || (DB.expV || 0) >= 8) return false;
   if (typeof SYNC !== 'undefined' && SYNC.db) { if (!SYNC.on || SYNC.ro || !SYNC.cellsReady || SYNC.role === 'op') return false; }
@@ -13369,12 +13374,12 @@ function layout(a){
   const extra = [];
   if (a.layout === 'exp') {
     w = 730; h = 516; dock = {x:660, y:32}; dockName = 'muelle';
-    deco = '<div class="z" style="left:40px;top:12px;width:480px;height:88px;background:#ECECE8;border:1px dashed #B5B7BD;justify-content:center;color:var(--muted)">Mesas de embalaje y oficinas</div>'
+    deco = zoneEl({t:'lila', x:604, y:54, w:124, h:460, txt:' '}, 'map') + zoneEl({t:'r1d', x:494, y:258, w:20, h:52, txt:'Recam 1 día'}, 'map') + '<div class="z" style="left:40px;top:12px;width:480px;height:88px;background:#ECECE8;border:1px dashed #B5B7BD;justify-content:center;color:var(--muted)">Mesas de embalaje y oficinas</div>'
       + '<div class="z corr" style="left:40px;top:112px;width:495px;height:30px">Pasillo norte</div>'
       + '<div class="z corr" style="left:40px;top:467px;width:495px;height:30px">Pasillo sur</div>'
       + '<div class="z corr" style="left:535px;top:0;width:64px;height:512px;justify-content:center;padding:0;writing-mode:vertical-rl">Pasillo central · acceso carretillas</div>';
     a.racks.forEach(r => {
-      if (EXPV[r.id]) { const [x, ph] = EXPV[r.id]; sidesOf(r).forEach((s,i) => faces.push(mkFace(a, r, s, {px:x + i*24, py:180, pw:20, ph, v:true}))); }
+      if (EXPV[r.id]) { const [x, ph0] = EXPV[r.id], cut = EXP_CUT[r.id] || 0; sidesOf(r).forEach((s,i) => faces.push(mkFace(a, r, s, {px:x + i*24, py:180 + cut, pw:20, ph:ph0 - cut - (EXP_CUTF[r.id + s] || 0), v:true}))); }
       else if (r.id === 'C6') { faces.push(mkFace(a, r, 'A', {px:470, py:314, pw:44, ph:20, v:false})); }
       else if (EXPC[r.id] !== undefined) { faces.push(mkFace(a, r, 'A', {px:EXPC[r.id], py:160, pw:44, ph:20, v:false})); }
       else if (EXPVV[r.id]) { const g = EXPVV[r.id]; sidesOf(r).forEach((s,i) => faces.push(mkFace(a, r, s, {px:g.x + i*24, py:g.y, pw:20, ph:g.h, v:true}))); labels.push({t:r.id, x:664, y:g.y + 18, w:36}); }
@@ -14156,7 +14161,7 @@ function count(code, r){ const i = UI.i; (i.done[i.face] = i.done[i.face] || {})
 const PXM = 0.08; /* 1 px del plano ≈ 8 cm (igual que metres()) */
 const ZT = {
   pasillo:{n:'Pasillo', w:240, h:30}, mesa:{n:'Mesas / zona de trabajo', w:160, h:80}, oficina:{n:'Oficina', w:120, h:80},
-  muelle:{n:'Muelle de carga', w:100, h:40}, suelo:{n:'Palets en suelo', w:60, h:120}, pared:{n:'Pared / columna', w:160, h:10}, zona:{n:'Otra zona', w:120, h:80}
+  muelle:{n:'Muelle de carga', w:100, h:40}, suelo:{n:'Palets en suelo', w:60, h:120}, pared:{n:'Pared / columna', w:160, h:10}, zona:{n:'Otra zona', w:120, h:80}, lila:{n:'Zona marcada (lila)', w:120, h:200}, r1d:{n:'Recam 1 día', w:44, h:20}
 };
 const PEd = {cur:null};
 const pxm = p => Math.round(p * PXM * 10) / 10;
@@ -14178,7 +14183,7 @@ function layoutPlan(a){
   if (mz) { dock = {x:mz.x + mz.w/2, y:mz.y + mz.h/2}; dockName = 'muelle'; } else dock = {x:w - 30, y:30};
   const extra = [];
   a.racks.forEach(r => { const p = P.racks[r.id]; if (!p) { extra.push(r); return; } const len = p.len || defLen(r);
-    sidesOf(r).forEach((s, i) => faces.push(mkFace(a, r, s, p.o === 'h' ? {px:p.x, py:p.y + i*24, pw:len, ph:20, v:false} : {px:p.x + i*24, py:p.y, pw:20, ph:len, v:true}))); });
+    sidesOf(r).forEach((s, i) => faces.push(mkFace(a, r, s, p.o === 'h' ? {px:p.x, py:p.y + i*24, pw:len - ((p.cutS || {})[s] || 0), ph:20, v:false} : {px:p.x + i*24, py:p.y, pw:20, ph:len - ((p.cutS || {})[s] || 0), v:true}))); });
   if (sz) { floorZone = {x:sz.x, y:sz.y, w:sz.w, h:sz.h}; const n = a.floor;
     for (let i = 0; i < n; i++) floorXY.push(sz.h >= sz.w ? {x:sz.x + sz.w/2 - 14, y:sz.y + (i + .5)*sz.h/n - 14} : {x:sz.x + (i + .5)*sz.w/n - 14, y:sz.y + sz.h/2 - 14}); }
   if (extra.length) {
@@ -14199,7 +14204,9 @@ function planFromLayout(a){
   const P = {v:1, w:Math.max(g.w, 640), h:Math.max(g.h, 420), racks:{}, zones:[]};
   g.faces.filter(f => !f.floor).forEach(f => { if (!P.racks[f.rack]) P.racks[f.rack] = {x:f.px, y:f.py, o:f.v ? 'v' : 'h', len:f.v ? f.ph : f.pw}; });
   const Z = (t, x, y, w, h, txt) => P.zones.push({id:uid8('z'), t, x:Math.round(x), y:Math.round(y), w:Math.round(w), h:Math.round(h), txt:txt || ''});
+  if (a.layout === 'exp' && P.racks.P5) P.racks.P5.cutS = {B:56};
   if (a.layout === 'exp') {
+    P.dist = 2; Z('lila', 604, 54, 124, 460, ' '); Z('r1d', 494, 258, 20, 52, 'Recam 1 día');
     Z('mesa', 40, 12, 480, 88, 'Mesas de embalaje y oficinas'); Z('pasillo', 40, 112, 495, 30, 'Pasillo norte'); Z('pasillo', 40, 467, 495, 30, 'Pasillo sur');
     Z('pasillo', 535, 0, 64, 512, 'Pasillo central · acceso carretillas'); Z('muelle', 612, 8, 110, 40, 'Muelle');
     if (g.floorZone) { const z = g.floorZone; Z('suelo', z.x, z.y, z.w, z.h, ''); }
@@ -15950,6 +15957,8 @@ function m3Draw(){
     if (z.t === 'pasillo') { cx.fillStyle = 'rgba(242,194,0,.10)'; cx.fill(); cx.setLineDash([5, 4]); cx.strokeStyle = 'rgba(242,194,0,.45)'; cx.stroke(); cx.setLineDash([]); }
     else if (z.t === 'muelle') { cx.fillStyle = 'rgba(242,194,0,.30)'; cx.fill(); cx.strokeStyle = '#F2C200'; cx.lineWidth = 2; cx.stroke(); cx.lineWidth = 1; }
     else if (z.t === 'suelo') { cx.fillStyle = 'rgba(255,255,255,.04)'; cx.fill(); cx.setLineDash([4, 4]); cx.strokeStyle = 'rgba(255,255,255,.35)'; cx.stroke(); cx.setLineDash([]); }
+    else if (z.t === 'lila') { cx.fillStyle = 'rgba(180,140,235,.22)'; cx.fill(); cx.strokeStyle = 'rgba(180,140,235,.55)'; cx.stroke(); }
+    else if (z.t === 'r1d') { cx.fillStyle = 'rgba(111,163,216,.40)'; cx.fill(); cx.strokeStyle = '#6FA3D8'; cx.stroke(); }
     else if (z.t === 'mesa') { cx.fillStyle = 'rgba(255,255,255,.07)'; cx.fill(); cx.setLineDash([3, 3]); cx.strokeStyle = 'rgba(255,255,255,.28)'; cx.stroke(); cx.setLineDash([]); }
     else { cx.fillStyle = 'rgba(255,255,255,.05)'; cx.fill(); cx.strokeStyle = 'rgba(255,255,255,.2)'; cx.stroke(); }
     if (z.txt) zl.push(Object.assign({q}, z)); });
@@ -16095,16 +16104,31 @@ A.m3Tilt = () => { const from = M3.tilt, to = from > .9 ? .58 : 1, t0 = performa
 A.m3Fit = () => { M3.zoom = 1; M3.panX = 0; M3.panY = 0; m3Req(); };
 A.m3Detail = () => { const el = document.querySelector('section[aria-label="Detalle de la ubicación"]'); if (el) { el.scrollIntoView({behavior:'smooth', block:'start'}); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200); } };
 
-/* ================= Quitar la cabecera C1 de Expedición (petición del responsable) ================= */
-function ensureNoC1(){
-  const a = DB.alms.find(x => x.layout === 'exp'); if (!a || (DB.expV || 0) < 10 || (DB.expV || 0) >= 11) return false;
+/* ================= Distribución de Expedición (v16): C1 en su sitio, sin C3, P6/P7 más cortos, «Recam 1 día» y zona lila ================= */
+function ensureDist(){
+  const a = DB.alms.find(x => x.layout === 'exp'); if (!a || (DB.expV || 0) < 10 || (DB.expV || 0) >= 16) return false;
   if (typeof SYNC !== 'undefined' && SYNC.db) { if (!SYNC.on || SYNC.ro || !SYNC.cellsReady || SYNC.role === 'op') return false; }
-  if (!a.racks.some(r => r.id === 'C1')) { DB.expV = 11; save(); return false; }
-  const cs = almCodes(a.id).filter(k => M(k).rack === 'C1'); if (cs.some(k => DB.cells[k] && DB.cells[k].state !== 'libre')) return false; /* con material: no se toca */
-  dropCodes(cs); a.racks = a.racks.filter(r => r.id !== 'C1'); if (a.plan && a.plan.racks) delete a.plan.racks.C1;
-  DB.expV = 11; buildIndex();
-  addLog({type:'Configuración', code:'', note:'Quitada la cabecera C1 de ' + a.code + ' (' + cs.length + ' ubicaciones vacías)', user:'Sistema'});
-  return true;
+  let ch = false; const P = a.plan && a.plan.racks && a.plan.zones ? a.plan : null;
+  if (!a.racks.some(r => r.id === 'C1')) {
+    const i = a.racks.findIndex(r => r.id === 'C2'); a.racks.splice(i < 0 ? 0 : i, 0, Object.assign(CAB_RACK('C1'), {levels:5})); ch = true;
+    if (P && P.racks.P1) P.racks.C1 = {x:P.racks.P1.x, y:Math.max(0, P.racks.P1.y - 20), o:'h', len:44};
+  }
+  if (P && P.dist !== 2) {
+    P.dist = 2; ch = true;
+    const q3 = P.racks.P3; if (q3 && q3.o !== 'h' && (q3.len || 269) > 240) { q3.y += 52; q3.len = (q3.len || 269) - 52; }
+    const q5 = P.racks.P5;
+    if (q5 && q5.o !== 'h' && !P.zones.some(z => z.t === 'r1d')) { const len = q5.len || 130; q5.cutS = {B:56}; P.zones.push({id:uid8('z'), t:'r1d', x:q5.x + 24, y:q5.y + len - 52, w:20, h:52, txt:'Recam 1 día'}); }
+    if (!P.zones.some(z => z.t === 'lila')) P.zones.unshift({id:uid8('z'), t:'lila', x:604, y:54, w:124, h:460, txt:' '});
+  }
+  buildIndex();
+  /* C3 solo se quita si está vacía; si tiene material se reintenta cuando se vacíe */
+  const cs = almCodes(a.id).filter(k => M(k).rack === 'C3');
+  if (!cs.some(k => DB.cells[k] && DB.cells[k].state !== 'libre')) {
+    if (a.racks.some(r => r.id === 'C3')) { dropCodes(cs); a.racks = a.racks.filter(r => r.id !== 'C3'); if (P) delete P.racks.C3; }
+    DB.expV = 16; ch = true; buildIndex();
+  }
+  if (ch) addLog({type:'Configuración', code:'', note:'Actualizada la distribución de pasillos de ' + a.code, user:'Sistema'});
+  return ch;
 }
 
 /* ================= Barra inferior para móvil y menú «Más» con botones grandes ================= */
