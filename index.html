@@ -13265,7 +13265,9 @@ function load(){
   ensureExpNames();
   save(true);
 }
+let BULK = false;   /* carga masiva: se guarda una sola vez al final */
 function save(silent){
+  if (BULK) return;
   if (typeof SYNC !== 'undefined' && SYNC.ro && SYNC.remoteCfg && !silent) { revertToRemote(); toast('Tu acceso es solo de lectura: el cambio no se ha guardado.'); return; }
   try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch(e) {}
   if (typeof SYNC !== 'undefined') { if (!silent) queueSync(); setStatus(); } }
@@ -13274,11 +13276,11 @@ function newUid(){ return 'U-' + (Date.now().toString(36) + Math.floor(Math.rand
 function addLog(e){ const en = Object.assign({ts:new Date().toISOString(), id:newLogId()}, e); DB.log.unshift(en); if (typeof SYNC !== 'undefined' && SYNC.on && !SYNC.ro) SYNC.logq.push(plain(en)); save(); }
 const hasGoods = c => !!c && (c.state === 'ocupada' || c.state === 'parcial' || c.state === 'reservada');
 /* una ubicación puede tener varios bultos agrupados: el primero en los campos de la celda, el resto en c.more */
-const ITEM_F = ['uid','of','ref','client','qty','kg','ship','urg','date','cat','why'];
+const ITEM_F = ['uid','of','ref','client','qty','kg','ship','urg','date','cat','why','size'];
 function items(c){ if (!hasGoods(c)) return []; const p = {}; ITEM_F.forEach(f => { if (c[f] !== undefined) p[f] = c[f]; }); return [p].concat(Array.isArray(c.more) ? c.more : []); }
 function setItems(code, list, state){ if (!list.length) { DB.cells[code] = {state:'libre'}; return; } const old = DB.cells[code] || {}, n = {state:state || old.state || 'ocupada'};
   ITEM_F.forEach(f => { if (list[0][f] !== undefined) n[f] = list[0][f]; }); if (list.length > 1) n.more = list.slice(1).map(x => Object.assign({}, x)); DB.cells[code] = n; }
-const itemTxt = it => pzTxt(it.of) + ' · ' + (+it.qty || 0) + ' uds' + (catOf(it) && !CAT_PED[pedRaw(it.of)] ? ' · ' + CATS[catOf(it)].s : '');
+const itemTxt = it => pzTxt(it.of) + ' · ' + (+it.qty || 0) + ' uds' + (it.size ? ' · ' + it.size : '') + (catOf(it) && !CAT_PED[pedRaw(it.of)] ? ' · ' + CATS[catOf(it)].s : '');
 const cellQty = c => items(c).reduce((t, x) => t + (+x.qty || 0), 0);
 const moreTag = c => c && c.more && c.more.length ? ' +' + c.more.length : '';
 const goodsTxt = c => items(c).map(x => [x.of, x.ref, x.client, x.uid, catTxt(x)].join(' ')).join(' ');
@@ -13315,7 +13317,7 @@ const almLabel = a => a ? a.nombre + ' (' + a.code + ')' : '—';
 const faceIdOf = (a, r, side) => (a && a.faceIds && a.faceIds[r.id + side]) || r.id + side;
 const sidesOfR = r => r.sides === 1 ? ['A'] : ['A','B'];
 function rackLab(a, r){ const ss = sidesOfR(r), ids = ss.map(s => faceIdOf(a, r, s)); return ids.some((x, i) => x !== r.id + ss[i]) ? ids.join(' / ') : r.id; }
-function mkFace(a, r, side, g){ const fid = faceIdOf(a, r, side); return Object.assign({key:a.code + '-' + fid, id:fid, orig:r.id + side, renamed:fid !== r.id + side, alm:a.id, rack:r.id, side, mods:r.mods, levels:r.levels, kind:r.kind || 'Estantería'}, g); }
+function mkFace(a, r, side, g){ const fid = faceIdOf(a, r, side), dim = (a.faceDim && a.faceDim[r.id + side]) || {}; return Object.assign({key:a.code + '-' + fid, id:fid, orig:r.id + side, renamed:fid !== r.id + side, alm:a.id, rack:r.id, side, mods:dim.mods || r.mods, levels:dim.levels || r.levels, kind:r.kind || 'Estantería'}, g); }
 const faceLab = f => f.id;
 /* códigos antiguos (antes de renombrar) → nuevos: las etiquetas viejas y el historial siguen funcionando */
 function aliasCode(c){ if (!c || typeof IDX === 'undefined' || !IDX || !IDX.alias) return c; const m = /^(.+)-(\d{2})-(\d+)$/.exec(c); return m && IDX.alias[m[1]] ? IDX.alias[m[1]] + '-' + m[2] + '-' + m[3] : c; }
@@ -13358,7 +13360,19 @@ function ensureFiveLevels(){
   addLog({type:'Configuración', code:'', note:'Todas las estanterías pasan a 5 alturas (' + n + ' estanterías ampliadas)', user:'Sistema'});
   return true;
 }
-function ensureExpNames(){ const r1 = ensureExpNames0(), r2 = ensureExpCab(), r3 = ensureFiveLevels(), r4 = ensureDist(); return r1 || r2 || r3 || r4; }
+function ensureExpNames(){ const r1 = ensureExpNames0(), r2 = ensureExpCab(), r3 = ensureFiveLevels(), r4 = ensureDist(), r5 = ensureRealDims(); return r1 || r2 || r3 || r4 || r5; }
+/* medidas reales de los pasillos que no son de 8 × 5 (inventario de Stadler; P7 y P8 tienen 12 columnas) */
+const EXP_DIMS = {P7:{mods:12, levels:6}, P8:{mods:12, levels:7}};
+function ensureRealDims(){
+  const a = DB.alms.find(x => x.layout === 'exp'); if (!a || a.faceDim || (DB.expV || 0) < 10) return false;
+  if (typeof SYNC !== 'undefined' && SYNC.db) { if (!SYNC.on || SYNC.ro || !SYNC.cellsReady || SYNC.role === 'op') return false; }
+  const dim = {};
+  a.racks.forEach(r => sidesOfR(r).forEach(sd => { const d = EXP_DIMS[faceIdOf(a, r, sd)]; if (d) dim[r.id + sd] = {mods:Math.max(d.mods, r.mods), levels:Math.max(d.levels, r.levels)}; }));
+  if (!Object.keys(dim).length) return false;
+  a.faceDim = dim; buildIndex();
+  addLog({type:'Configuración', code:'', note:'Medidas reales: P7 con 6 alturas y 12 posiciones, P8 con 7 alturas y 12 posiciones', user:'Sistema'});
+  return true;
+}
 function ensureExpNames0(){
   const a = DB.alms.find(x => x.layout === 'exp'); if (!a || (DB.expV || 0) >= 8) return false;
   if (typeof SYNC !== 'undefined' && SYNC.db) { if (!SYNC.on || SYNC.ro || !SYNC.cellsReady || SYNC.role === 'op') return false; }
@@ -13690,7 +13704,7 @@ function vEntr(){
       + '<td>' + (r.ok ? '<button class="btn btn-sm' + (r.lv === 3 ? ' btn-pri' : '') + '" data-a="groupHere" data-code="' + r.code + '">Agrupar aquí</button>' : '<span class="muted" style="font-size:13px">' + ST[c.state] + ': no se puede agrupar</span>') + '</td></tr>'; }).join('')
     + '</tbody></table></div>' + (rl.length > 10 ? '<p class="muted" style="font-size:13px;margin:8px 0 0">y ' + (rl.length - 10) + ' ubicaciones más</p>' : '') + '</section>' : '';
   const pend = almCodes(a.id).filter(k => DB.cells[k].state === 'reservada');
-  return '<div class="titlebar"><div><h1>Entradas · ' + esc(a.nombre) + '</h1><p class="sub">Registra el material que llega y el sistema propone dónde dejarlo dentro de este almacén</p></div><button class="btn" data-a="tab" data-tab="pda">Hacerlo desde la PDA</button></div>'
+  return '<div class="titlebar"><div><h1>Entradas · ' + esc(a.nombre) + '</h1><p class="sub">Registra el material que llega y el sistema propone dónde dejarlo dentro de este almacén</p></div><div class="row"><button class="btn btn-pri" data-a="hojaLeer">Actualizar desde inventario Stadler</button><button class="btn" data-a="stkOpen">Cargar Excel / Sheets</button><button class="btn" data-a="tab" data-tab="pda">Hacerlo desde la PDA</button></div></div>'
     + (e.msg ? '<div class="' + e.msg[0] + '" role="status">' + e.msg[1] + '</div>' : '')
     + '<section class="card"><h2 style="margin-bottom:12px">Material a ubicar</h2><div class="formgrid">'
     + '<label class="f">Tipo de material<select class="input" id="e_cat" data-ch="e_cat">' + catOpts(f.cat) + '</select><span class="hint">' + (CATS[f.cat] ? 'Pedido y PT son opcionales' : 'Cámbialo si es bloqueado, de cliente o stock') + '</span></label>'
@@ -13789,7 +13803,7 @@ function vNaves(){
           return '<div class="alm' + (a.id === UI.alm ? ' cur' : '') + '"><div class="row" style="justify-content:space-between"><div><h3>' + esc(a.nombre) + ' <span class="mono muted" style="font-weight:500">' + esc(a.code) + '</span></h3><div class="muted" style="font-size:13px">' + a.racks.length + ' estanterías' + (a.floor ? ' + ' + a.floor + ' palets en suelo' : '') + ' · ' + cs.length + ' ubicaciones · ' + goods + ' con material</div></div>'
             + '<span><span class="bar"><i style="width:' + o + '%"></i></span> <span class="mono" style="font-size:13px">' + o + ' %</span></span></div>'
             + (a.racks.length ? '<div class="racks" aria-label="Estanterías">' + a.racks.map(r => { const rc = cs.filter(k => M(k).rack === r.id), empty = !rc.some(k => hasGoods(DB.cells[k]));
-              return '<span title="' + esc(r.kind + ' · ' + (r.sides === 1 ? '1 cara' : '2 caras') + ' · ' + r.mods + ' mód. × ' + r.levels + ' niveles') + '">' + esc(rackLab(a, r)) + ' <small class="muted">' + (r.sides === 1 ? 1 : 2) + '×' + r.mods + '×' + r.levels + '</small>' + (empty ? '<button data-a="delRack" data-alm="' + a.id + '" data-rack="' + esc(r.id) + '" aria-label="Quitar estantería ' + esc(r.id) + '" title="Quitar (está vacía)">×</button>' : '') + '</span>'; }).join('') + '</div>' : '')
+              return '<span title="' + esc(r.kind + ' · ' + (r.sides === 1 ? '1 cara' : '2 caras') + ' · ' + r.mods + ' mód. × ' + r.levels + ' niveles') + (sidesOfR(r).some(sd => a.faceDim && a.faceDim[r.id + sd]) ? esc(' · ' + sidesOfR(r).map(sd => { const d = a.faceDim[r.id + sd]; return d ? faceIdOf(a, r, sd) + ': ' + d.mods + ' × ' + d.levels : ''; }).filter(Boolean).join(', ')) : '') + '">' + esc(rackLab(a, r)) + ' <small class="muted">' + (r.sides === 1 ? 1 : 2) + '×' + r.mods + '×' + r.levels + '</small>' + (empty ? '<button data-a="delRack" data-alm="' + a.id + '" data-rack="' + esc(r.id) + '" aria-label="Quitar estantería ' + esc(r.id) + '" title="Quitar (está vacía)">×</button>' : '') + '</span>'; }).join('') + '</div>' : '')
             + '<div class="row"><button class="btn btn-sm btn-dark" data-a="openAlm" data-id="' + a.id + '">Abrir mapa</button><button class="btn btn-sm" data-a="dlgRack" data-alm="' + a.id + '">Añadir estantería</button><button class="btn btn-sm" data-a="dlgFaces" data-id="' + a.id + '">Nombres de las caras</button><button class="btn btn-sm" data-a="dlgAlm" data-id="' + a.id + '">Editar</button>' + (goods ? '' : '<button class="btn btn-sm btn-danger" data-a="delAlm" data-id="' + a.id + '">Eliminar</button>') + '</div></div>'; }).join('')
           : '<div class="muted" style="font-size:14px;padding:6px 0">Sin almacenes en esta nave.</div>')
         + '</div><div class="nf"><button class="btn btn-pri btn-sm" data-a="dlgAlm" data-nave="' + n.id + '">' + ICON.plus + 'Crear almacén en ' + esc(n.code) + '</button></div></section>'; }).join('') + '</div>'
@@ -14456,7 +14470,7 @@ async function readXlsx(buf){
   return sheets;
 }
 function readCsv(txt){
-  txt = txt.replace(/^\uFEFF/, ''); const first = txt.split(/\r?\n/)[0] || '', cnt = ch => first.split(ch).length;
+  txt = txt.replace(/^\uFEFF/, ''); const first = txt.split(/\r?\n/).find(l => l.trim()) || '', cnt = ch => first.split(ch).length;
   const sep = [';', '\t', ','].sort((a, b) => cnt(b) - cnt(a))[0], rows = []; let row = [], cur = '', q = false;
   for (let i = 0; i < txt.length; i++) { const ch = txt[i];
     if (q) { if (ch === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
@@ -14626,8 +14640,8 @@ function xlsAllSheets(){
       .concat(T.peds.map(P => [P.p, P.c, D(P.f), P.lines.length, P.done, P.faltPT, P.q, P.falta, OST[P.st], P.late ? 'Sí' : '']))});
     sheets.push({name:'Sin pedido en ERP', rows:[['CDA (pedido)','PT','Cliente','Uds en almacén','Ubicaciones']].concat(T.orphan.map(o => [pedOf(o.of), ptOf(o.of), o.c, o.q, o.locs.join(', ')]))});
   }
-  const stock = [['Nave','Almacén','Ubicación','Estantería','Cara','Módulo','Nivel','Estado','ID bulto','CDA (pedido)','PT','Cliente','Cantidad','Kg','Entrada','Días en almacén','Antigüedad','Salida prevista','Urgente','Bultos en la ubicación','Tipo de material']];
-  IDX.all.forEach(k => { const c = DB.cells[k], its = items(c); its.forEach(x => stock.push(pos(k).concat([ST[c.state], x.uid || '', pedOf(x.of), x.ref || ptOf(x.of), x.client || '', +x.qty || 0, +x.kg || '', DT(x.date), x.date ? daysSince(x.date) : '', c.state === 'reservada' || !x.date ? '' : ageTxt(daysSince(x.date)), D(x.ship), x.urg ? 'Sí' : '', its.length, catTxt(x) || 'Pedido normal']))); });
+  const stock = [['Nave','Almacén','Ubicación','Estantería','Cara','Módulo','Nivel','Estado','ID bulto','CDA (pedido)','PT','Cliente','Cantidad','Kg','Entrada','Días en almacén','Antigüedad','Salida prevista','Urgente','Bultos en la ubicación','Tipo de material','Tamaño']];
+  IDX.all.forEach(k => { const c = DB.cells[k], its = items(c); its.forEach(x => stock.push(pos(k).concat([ST[c.state], x.uid || '', pedOf(x.of), x.ref || ptOf(x.of), x.client || '', +x.qty || 0, +x.kg || '', DT(x.date), x.date ? daysSince(x.date) : '', c.state === 'reservada' || !x.date ? '' : ageTxt(daysSince(x.date)), D(x.ship), x.urg ? 'Sí' : '', its.length, catTxt(x) || 'Pedido normal', x.size || '']))); });
   sheets.push({name:'Stock por bulto', rows:stock});
   sheets.push({name:'Ubicaciones', rows:[['Nave','Almacén','Ubicación','Estantería','Cara','Módulo','Nivel','Tipo','Estado','Bultos','Uds','Motivo de bloqueo']]
     .concat(IDX.all.map(k => { const c = DB.cells[k]; return pos(k).concat([FC(M(k).face).kind, ST[c.state], items(c).length || '', cellQty(c) || '', c.reason || '']); }))});
@@ -14652,6 +14666,248 @@ Object.assign(A, {
   erpClearYes: () => { dlg.close(); DB.erp = null; save(); erpPush(true); addLog({type:'Configuración', code:'', note:'Pedidos del ERP borrados', user:PDEV.op ? pdaUser() : curUser()}); render(); toast('Pedidos borrados'); },
   oPage: d => { UI.o.page = Math.max(0, UI.o.page + +d.d); render(); window.scrollTo(0, 0); }
 });
+
+/* ================= cargar stock desde Excel (.xlsx/.csv) o pegando celdas de Google Sheets ================= */
+const STK_F = [
+  ['u', 'Ubicación', true, /(^ubic|^c[oó]digo$|^hueco|^posici|^location)/i],
+  ['q', 'Cantidad', true, /(^cant|^qty|^qtt|^uds|^unid)/i],
+  ['p', 'Pedido (CDA)', false, /(^cda|comanda|^pedido|^order)/i],
+  ['t', 'PT o referencia', false, /(^pt\b|producto|art[ií]culo|^referencia|^ref\b)/i],
+  ['c', 'Cliente', false, /^client/i],
+  ['m', 'Tipo de material', false, /^tipo( de material)?$/i],
+  ['w', 'Motivo de bloqueo', false, /motivo/i],
+  ['f', 'Fecha de entrada', false, /^(fecha de )?entrada/i],
+  ['s', 'Salida prevista', false, /salida/i],
+  ['g', 'Kg', false, /^(kg|kilos|peso)/i],
+  ['z', 'Tamaño de caja o palet', false, /^(tama|caja)/i]
+];
+let STK = null;
+const stkClose = '<div class="row" style="justify-content:flex-end"><button type="button" class="btn btn-dark" data-a="close">Entendido</button></div>';
+const stkQty = v => { if (typeof v === 'number') return v; const s = String(v ?? '').trim().replace(/\s/g, ''); return /^\d{1,3}(\.\d{3})+$/.test(s) ? +s.replace(/\./g, '') : numOf(s); };
+const isoDay = iso => { const d = new Date(iso); return isoOf(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+const stkCat = v => { const s = _ck(v); if (!s || /NORMAL/.test(s)) return ''; if (/BLOQ/.test(s)) return 'bloq'; if (/CLIENTE|MCLI/.test(s)) return 'cli'; if (/STOCK/.test(s)) return 'stock'; return null; };
+function stkOpen(){
+  STK = null;
+  openDlg('<h2>Cargar stock desde Excel o Google Sheets</h2><p style="margin:0;font-size:14px">Una fila por material: <b>ubicación</b> y <b>cantidad</b>, más el pedido y el PT (o el tipo de material si es stock, bloqueado o de cliente). Antes de guardar verás un resumen.</p>'
+    + '<div class="row"><input type="file" id="stkFile" accept=".xlsx,.xlsm,.csv,.txt" hidden><button type="button" class="btn btn-pri" data-a="stkPick">Elegir Excel o CSV</button><button type="button" class="btn" data-a="stkTpl">Descargar plantilla</button></div>'
+    + '<label class="f">O pega aquí las celdas copiadas de Google Sheets, incluida la fila de títulos<textarea id="stk_txt" class="input mono" rows="6" style="width:100%;white-space:pre" placeholder="Ubicación&#9;Pedido&#9;PT&#9;Cantidad&#9;Cliente"></textarea></label>'
+    + '<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="close">Cancelar</button><button type="button" class="btn btn-dark" data-a="stkPaste">Leer datos pegados</button></div>');
+}
+function stkLoad(name, sheets){
+  sheets = sheets.filter(s => s.rows.some(r => r.some(v => v !== '')));
+  if (!sheets.length) return dlgErr('No hay datos.');
+  for (const s of sheets) { const det = hojaDetect(s.rows); if (det) { HOJA = null; return hojaStart(s.rows, name, det); } }
+  /* la hoja cuyos títulos reconocen más columnas (en la exportación completa: «Stock por bulto») */
+  const score = s => { const h = (s.rows[hdrRow(s.rows)] || []).map(v => String(v ?? '').trim()); return STK_F.reduce((t, f) => t + (h.some(x => f[3].test(x)) ? (f[2] ? 10 : 1) : 0), 0); };
+  let si = 0; sheets.forEach((s, i) => { if (score(s) > score(sheets[si])) si = i; });
+  STK = {name, sheets, si, ix:null, mode:'', alm:UI.alm}; stkMapDlg();
+}
+async function stkFile(input){ const f = input.files && input.files[0]; input.value = ''; if (!f) return;
+  let sheets; try { sheets = await readTable(f); } catch(e) { return dlgErr(e && e.message === 'xls' ? 'Es un Excel antiguo (.xls): guárdalo como .xlsx o CSV.' : 'El archivo no es un Excel .xlsx ni un CSV válido.'); }
+  stkLoad(f.name, sheets); }
+function stkMapDlg(){
+  const I = STK, sh = I.sheets[I.si], hi = hdrRow(sh.rows), nc = Math.max(...sh.rows.slice(hi, hi + 50).map(r => r.length), 1);
+  const hdr = Array.from({length:nc}, (_, i) => String(sh.rows[hi][i] ?? '').trim() || 'Columna ' + colL(i));
+  I.hi = hi;
+  if (!I.ix) { const used = new Set(); I.ix = {}; STK_F.forEach(([k, , , re]) => { const i = hdr.findIndex((h, j) => !used.has(j) && re.test(h)); if (i >= 0) { I.ix[k] = i; used.add(i); } }); }
+  const sel = ([k, lab, req]) => '<label class="f">' + lab + (req ? ' *' : '') + '<select id="sk_' + k + '" class="input"><option value="">' + (req ? '— elige la columna —' : '— no usar —') + '</option>' + hdr.map((h, i) => '<option value="' + i + '"' + (I.ix[k] === i ? ' selected' : '') + '>' + esc(colL(i) + ' · ' + h) + '</option>').join('') + '</select></label>';
+  const data = sh.rows.slice(hi + 1).filter(r => r.some(v => v !== ''));
+  const radio = (v, t, s) => '<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer;margin-top:6px"><input type="radio" name="sk_mode" value="' + v + '"' + (I.mode === v ? ' checked' : '') + ' style="width:20px;height:20px"><span><b>' + t + '</b><br><span class="hint">' + s + '</span></span></label>';
+  openDlg('<h2>Cargar stock</h2><p class="muted" style="margin:0;font-size:14px">' + esc(I.name) + ' · ' + data.length + ' filas. Comprueba qué columna es cada dato.</p>'
+    + (I.sheets.length > 1 ? '<label class="f">Hoja<select id="sk_sh" class="input">' + I.sheets.map((s, i) => '<option value="' + i + '"' + (i === I.si ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select></label>' : '')
+    + '<div class="g2">' + STK_F.map(sel).join('') + '</div>'
+    + '<div class="tablebox" style="max-height:150px;overflow:auto"><table style="font-size:12px"><thead><tr>' + hdr.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' + data.slice(0, 4).map(r => '<tr>' + hdr.map((_, i) => '<td>' + esc(r[i] ?? '') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>'
+    + (DB.alms.length > 1 ? '<label class="f">Almacén para los códigos sin prefijo<select id="sk_alm" class="input">' + DB.alms.map(a => '<option value="' + a.id + '"' + (a.id === I.alm ? ' selected' : '') + '>' + esc(a.nombre + ' (' + a.code + ')') + '</option>').join('') + '</select></label>' : '')
+    + '<div role="radiogroup"><b>¿Qué hago con lo que ya hay en esas ubicaciones?</b>'
+    + radio('add', 'Sumar (entradas nuevas)', 'Lo del archivo se añade a lo que ya está.')
+    + radio('set', 'Sustituir (recuento o carga inicial)', 'Cada ubicación del archivo queda exactamente como dice el archivo. Las que no aparecen no se tocan.') + '</div>'
+    + btnRow('stkRevYes', 'Revisar'));
+}
+function stkCode(v, almId){ let s = up(v).replace(/\s+/g, ''); if (!s) return null;
+  s = s.replace(/-(\d)-(\d+)$/, '-0$1-$2').replace(/-S-(\d)$/, '-S-0$1').replace(/^S-(\d)$/, 'S-0$1');
+  const a = almById(almId);
+  for (const c of [s, aliasCode(s), a && a.code + '-' + s, a && aliasCode(a.code + '-' + s)]) if (c && M(c)) return c;
+  return null; }
+/* lee las filas según las columnas elegidas → {rows, bad} */
+function stkRead(){
+  const I = STK, sh = I.sheets[I.si], ix = I.ix, rows = [], bad = [], g = (r, k) => ix[k] === undefined ? '' : r[ix[k]] ?? '';
+  sh.rows.slice(I.hi + 1).forEach((r, n) => { if (!r.some(v => v !== '')) return; const fila = I.hoja ? r[7] : I.hi + n + 2;
+    const no = why => bad.push({fila, why, r});
+    const uRaw = String(g(r, 'u')).trim(); if (!uRaw) return no('Sin ubicación');
+    const code = stkCode(uRaw, I.alm); if (!code) return no('La ubicación ' + uRaw + ' no existe');
+    const st = DB.cells[code].state; if ((st === 'bloqueada' && !(I.hoja && hojaMia(DB.cells[code]))) || st === 'reservada') return no('La ubicación ' + code + ' está ' + ST[st].toLowerCase());
+    const qRaw = String(g(r, 'q')).trim(), q = stkQty(g(r, 'q'));
+    if (!qRaw || !Number.isInteger(q) || q < 0 || (q === 0 && I.mode !== 'set')) return no('Cantidad no válida: ' + (qRaw || 'vacía'));
+    let cat = stkCat(g(r, 'm')); if (cat === null) return no('Tipo de material desconocido: ' + g(r, 'm'));
+    let ped = idOf(g(r, 'p')), pt = idOf(g(r, 't')); if (/^SINPEDIDO$/.test(ped)) ped = '';
+    if (!cat && CAT_PED[ped]) cat = CAT_PED[ped];
+    if (cat && CAT_PED[ped]) ped = '';
+    if (!cat && (!ped || !pt)) return no('Falta el pedido o el PT');
+    const z = pzJoin(ped || CATS[cat].code, pt || NOREF); if (!z) return no('Pedido o PT no válidos: ' + g(r, 'p') + ' / ' + g(r, 't'));
+    const f = dateOf(g(r, 'f')), s = dateOf(g(r, 's')), kg = numOf(g(r, 'g')), why = String(g(r, 'w')).trim().slice(0, 80), size = String(g(r, 'z')).trim().toUpperCase().slice(0, 30);
+    rows.push({fila, r, code, q, of:z.code, ref:pt, cat, client:canonCli(g(r, 'c')).slice(0, 80), date:f && f <= dayIso(0) ? new Date(f + 'T12:00:00').toISOString() : '', ship:s, kg:kg > 0 ? kg : 0, why, size}); });
+  if (I.hoja) I.hoja.data.bad.forEach(b => bad.push(b));
+  return {rows, bad};
+}
+const stkSame = (x, d) => x.of === d.of && catOf(x) === d.cat && (!CAT_PED[pedRaw(d.of)] || !d.client || _ck(x.client) === _ck(d.client));
+/* calcula cómo quedaría cada ubicación, sin tocar nada */
+function stkPlan(){
+  const {rows, bad} = stkRead(), set = STK.mode === 'set', by = new Map(), ch = [];
+  rows.forEach(d => { if (!by.has(d.code)) by.set(d.code, []); by.get(d.code).push(d); });
+  const H = STK.hoja, marks = new Map(), unmark = [];
+  if (H) {
+    const mine = x => _ck(x.client) === _ck(H.cli);
+    const scope = almCodes(STK.alm).filter(k => H.data.faces.includes(M(k).face));
+    scope.forEach(k => { if (!by.has(k) && items(DB.cells[k]).some(mine) && DB.cells[k].state !== 'reservada') by.set(k, []); });
+    H.data.rows.forEach(d => d.extra.forEach(k => { if (!by.has(k) || !by.get(k).length) marks.set(k, HOJA_MARCA + ' ocupada por el palet de ' + d.orig); }));
+    almCodes(STK.alm).forEach(k => { if (hojaMia(DB.cells[k]) && !marks.has(k)) unmark.push(k); });
+    marks.forEach((why, k) => { const c = DB.cells[k]; if (c.state === 'bloqueada' || (hasGoods(c) && !items(c).every(mine))) marks.delete(k); });
+  }
+  by.forEach((list, code) => {
+    const cur = items(DB.cells[code]).map(x => Object.assign({}, x)), groups = [];
+    list.forEach(d => { const g = groups.find(h => h.of === d.of && h.cat === d.cat && (!CAT_PED[pedRaw(d.of)] || _ck(h.client) === _ck(d.client)));
+      if (g) { g.q += d.q; g.kg += d.kg; g.rows.push(d); if (d.size && !g.size.split(' + ').includes(d.size)) g.size = g.size ? g.size + ' + ' + d.size : d.size; } else groups.push(Object.assign({}, d, {rows:[d]})); });
+    const out = [], used = new Set(), ev = [];
+    groups.forEach(d => { const x = cur.find(y => !used.has(y) && stkSame(y, d));
+      /* un bulto bloqueado no se modifica ni se mezcla desde un archivo */
+      if (x && catOf(x) === 'bloq') { if (!set || +x.qty !== d.q) d.rows.forEach(w => bad.push({fila:w.fila, r:w.r, why:'En ' + code + ' ese material está bloqueado: no se modifica'})); return; }
+      if (x) used.add(x);
+      if (x) { const old = +x.qty || 0, qty = set ? d.q : old + d.q; if (!qty) { ev.push({t:'del', x}); return; }
+        const y = Object.assign({}, x, {qty}); if (d.client && (set || !y.client)) y.client = d.client; if (set && d.why && d.cat === 'bloq') y.why = d.why; if (d.ship) y.ship = d.ship; if (d.kg) y.kg = set ? d.kg : (+x.kg || 0) + d.kg; if (d.size) y.size = d.size; if (set && d.date && (!x.date || isoDay(x.date) !== isoDay(d.date))) y.date = d.date;
+        out.push(y); if (qty !== old) ev.push({t:set ? 'adj' : 'sum', x:y, old, q:d.q}); else if (!same(y, x)) ev.push({t:'edit', x:y}); }
+      else if (d.q) { const y = Object.assign({uid:newUid(), of:d.of, ref:d.ref, client:d.client, qty:d.q, kg:d.kg, ship:d.ship, urg:false, date:d.date || new Date().toISOString()}, d.size ? {size:d.size} : {}, d.cat ? {cat:d.cat} : {}, d.cat === 'bloq' ? {why:d.why || 'Cargado desde archivo'} : {});
+        out.push(y); ev.push({t:'new', x:y}); } });
+    cur.filter(x => !used.has(x)).forEach(x => { if (!set || catOf(x) === 'bloq' || (H && _ck(x.client) !== _ck(H.cli))) out.push(x); else ev.push({t:'del', x}); });
+    if (ev.length) ch.push({code, out, ev});
+  });
+  const all = ch.flatMap(c => c.ev), n = t => all.filter(e => e.t === t).length;
+  bad.sort((a, b) => a.fila - b.fila);
+  return {ch, bad, rows, marks, unmark, nNew:n('new'), nMod:n('sum') + n('adj') + n('edit'), nDel:n('del'), dels:ch.flatMap(c => c.ev.filter(e => e.t === 'del').map(e => ({code:c.code, x:e.x}))),
+    units:all.reduce((s, e) => s + (e.t === 'new' ? +e.x.qty : e.t === 'del' ? -e.x.qty : e.t === 'edit' ? 0 : e.x.qty - e.old), 0),
+    sign:ch.map(c => c.code + ':' + c.ev.map(e => e.t + e.x.of + e.x.qty).join()).join('|') + '#' + [...marks.keys()] + '#' + unmark,
+    hash:String(crc32(new TextEncoder().encode(rows.map(d => [d.code, d.of, d.q, d.client].join()).sort().join(';'))))};
+}
+function stkReview(){
+  const I = STK; if (!I) return;
+  const ix = {}; STK_F.forEach(([k]) => { const v = val('sk_' + k); if (v !== '') ix[k] = +v; });
+  const miss = STK_F.filter(f => f[2] && ix[f[0]] === undefined).map(f => f[1]); if (miss.length) return dlgErr('Falta indicar la columna de: ' + miss.join(', ') + '.');
+  const mode = (dlg.querySelector('input[name=sk_mode]:checked') || {}).value; if (!mode) return dlgErr('Elige si quieres sumar o sustituir.');
+  I.ix = ix; I.mode = mode; if (DB.alms.length > 1) I.alm = val('sk_alm');
+  stkPrevDlg();
+}
+function stkPrevDlg(msg){
+  const P = stkPlan(), I = STK, set = I.mode === 'set'; I.plan = P;
+  const prev = !set && DB.log.find(l => l.h === P.hash);
+  const li = (l, f, max) => '<ul style="margin:0;padding-left:20px;font-size:13px;max-height:140px;overflow:auto">' + l.slice(0, max).map(f).join('') + (l.length > max ? '<li>y ' + (l.length - max) + ' más</li>' : '') + '</ul>';
+  openDlg('<h2>Revisar antes de cargar</h2>'
+    + (msg ? '<p class="err" role="alert" style="margin:0">' + msg + '</p>' : '')
+    + (prev ? '<p class="err" role="alert" style="margin:0">Estos mismos datos ya se sumaron el ' + fmtDT(prev.ts) + '. Si los cargas otra vez, las cantidades se duplican.</p>' : '')
+    + '<p style="margin:0"><b>' + P.rows.length + '</b> filas válidas · <b>' + P.ch.length + '</b> ubicaciones cambian · <b>' + P.nNew + '</b> bultos nuevos · <b>' + P.nMod + '</b> modificados · <b>' + P.nDel + '</b> retirados · <b>' + (P.units > 0 ? '+' : '') + P.units + '</b> unidades</p>'
+    + (P.marks.size ? '<p class="hint" style="margin:0">' + (P.marks.size === 1 ? '1 posición se marca como ocupada' : P.marks.size + ' posiciones se marcan como ocupadas') + ' por un palet que usa varias.</p>' : '')
+    + (P.nDel ? '<div><b>Se retiran (no están en el archivo):</b>' + li(P.dels, d => '<li><span class="mono">' + esc(d.code) + '</span> · ' + esc(itemTxt(d.x)) + '</li>', 100) + '</div>' : '')
+    + (P.bad.length ? '<div><b>' + P.bad.length + ' filas que NO se cargan:</b>' + li(P.bad, b => '<li>Fila ' + b.fila + ': ' + esc(b.why) + '</li>', 50) + '<button type="button" class="btn btn-sm" data-a="stkBad" style="margin-top:6px">Descargar filas no cargadas</button></div>' : '')
+    + (set && P.bad.length ? '<p class="hint" style="margin:0"><b>Ojo:</b> al sustituir, si una fila no se carga, lo que hubiera de ese material en una ubicación incluida en el archivo se retira. Conviene corregir el archivo antes.</p>' : '')
+    + '<div class="row" style="justify-content:space-between"><button type="button" class="btn" data-a="bkSave">Copia de seguridad antes</button><span class="row"><button type="button" class="btn" data-a="close">Cancelar</button><button type="button" class="btn" data-a="stkBack">Volver</button>' + (P.ch.length || P.marks.size || P.unmark.length ? '<button class="btn ' + (P.nDel ? 'btn-danger' : 'btn-pri') + '" data-a="stkYes">Cargar stock</button>' : '') + '</span></div>');
+}
+function stkApply(){
+  const I = STK; if (!I || !I.plan) return;
+  if (typeof SYNC !== 'undefined' && SYNC.db && (!SYNC.on || SYNC.ro || !SYNC.cellsReady)) return dlgErr('Todavía no se han cargado los datos compartidos. Espera unos segundos y vuelve a pulsar.');
+  const P = stkPlan();
+  if (P.sign !== I.plan.sign) return stkPrevDlg('El almacén ha cambiado mientras revisabas. Comprueba el resumen actualizado.');
+  const user = curUser(), src = 'Carga desde ' + I.name;
+  BULK = true;
+  try {
+    P.unmark.forEach(k => { DB.cells[k] = {state:'libre'}; });
+    P.ch.forEach(c => { setItems(c.code, c.out, 'ocupada');
+      c.ev.forEach(e => { const x = e.x, base = {code:c.code, uid:x.uid, of:x.of, ref:x.ref, client:x.client, user};
+        if (e.t === 'new') addLog(Object.assign(base, {type:'Entrada', qty:+x.qty, note:src}));
+        else if (e.t === 'sum') addLog(Object.assign(base, {type:'Entrada', qty:e.q, note:src + ' · sumado al bulto (total ' + x.qty + ')'}));
+        else if (e.t === 'adj') addLog(Object.assign(base, {type:'Ajuste', qty:+x.qty, note:src + ' · de ' + e.old + ' a ' + x.qty + ' uds'}));
+        else if (e.t === 'del') addLog(Object.assign(base, {type:'Ajuste', qty:0, note:src + ' · retirado: no está en el archivo'})); }); });
+    P.marks.forEach((why, k) => { DB.cells[k] = {state:'bloqueada', reason:why, date:new Date().toISOString()}; });
+    addLog({type:'Configuración', code:'', note:'Stock cargado desde ' + I.name + ' (' + (I.mode === 'set' ? 'sustituir' : 'sumar') + '): ' + P.ch.length + ' ubicaciones' + (P.bad.length ? ', ' + P.bad.length + ' filas no cargadas' : ''), user, h:P.hash});
+  } finally { BULK = false; save(); }
+  STK = null; dlg.close(); render(); toast('Stock cargado: ' + P.ch.length + ' ubicaciones');
+}
+/* ---- hojas de inventario por cliente (p. ej. «INVENTARIO STADLER»): CDA · PT · CANTIDAD · UBICACION · TAMAÑO · FECHA MODIFICACION
+   ubicación = estantería-altura-posición (7-6-1); «8-2-9/10» = un palet que ocupa dos posiciones ---- */
+const HOJA_MARCA = 'Hoja de inventario:';
+const HOJA_COL = {p:/^(cda|comanda)/i, t:/^pt\b/i, q:/^(cant|quantitat)/i, u:/^ubi/i, z:/^(tama|caja)/i, f:/^(fecha|entrada)/i};
+const HOJA_LOC = /^(\d{1,2})-(\d{1,2})-(\d{1,2})((?:\/\d{1,2})*)$/;
+let HOJA = null;
+function hojaDetect(matrix){
+  for (let i = 0; i < Math.min(15, matrix.length); i++) {
+    const h = (matrix[i] || []).map(v => String(v ?? '').trim()), ix = {};
+    Object.entries(HOJA_COL).forEach(([k, re]) => { const j = h.findIndex(x => re.test(x)); if (j >= 0) ix[k] = j; });
+    if (['p','t','q','u'].some(k => ix[k] === undefined)) continue;
+    const locs = matrix.slice(i + 1).map(r => String(r[ix.u] ?? '').replace(/\s+/g, '')).filter(Boolean);
+    return locs.length && locs.filter(v => HOJA_LOC.test(v)).length > locs.length / 2 ? {hi:i, ix} : null;
+  }
+  return null;
+}
+function hojaDate(v){ const m = /^(\d{1,2})[\/.\-](\d{1,2})$/.exec(String(v ?? '').trim()); if (!m) return dateOf(v);
+  const y = new Date().getFullYear(), d = isoOf(y, +m[2], +m[1]); return d > dayIso(0) ? isoOf(y - 1, +m[2], +m[1]) : d; }
+const hojaAlm = () => DB.alms.find(a => a.layout === 'exp');
+/* la estantería 7 de la hoja es el pasillo P7 de Expedición */
+function hojaParse(matrix, det){
+  const rows = [], bad = [], faces = new Set(), a = hojaAlm(), {hi, ix} = det, g = (r, k) => ix[k] === undefined ? '' : String(r[ix[k]] ?? '').trim();
+  matrix.slice(hi + 1).forEach((r, n) => { if (!r.some(v => String(v ?? '').trim())) return; const fila = hi + n + 2;
+    const u = g(r, 'u').replace(/\s+/g, ''), m = HOJA_LOC.exec(u), no = why => bad.push({fila, why, r});
+    if (!m) return no(u ? 'Ubicación no válida: ' + u : 'Sin ubicación');
+    const face = 'P' + +m[1], lv = +m[2], mods = [+m[3], ...m[4].split('/').filter(Boolean).map(Number)];
+    const code = x => a ? a.code + '-' + face + '-' + pad(x) + '-' + lv : '';
+    if (!mods.every(x => M(code(x)))) return no('La ubicación ' + u + ' no existe en el pasillo ' + face);
+    faces.add(a.code + '-' + face);
+    rows.push({fila, orig:u, r, code:code(mods[0]), extra:mods.slice(1).map(code), p:g(r, 'p'), t:g(r, 't'), q:g(r, 'q'), z:g(r, 'z').toUpperCase(), f:hojaDate(g(r, 'f'))});
+  });
+  return {rows, bad, faces:[...faces]};
+}
+function hojaStart(matrix, name, det){ ensureRealDims(); HOJA = {name, det, matrix, data:hojaParse(matrix, det), head:matrix[det.hi], cli:HOJA && HOJA.cli || (/CAF/i.test(name) ? 'CAF' : 'STADLER')}; hojaDlg(); }
+function hojaDlg(){
+  const H = HOJA, D = H.data;
+  if (!D.rows.length) return dlgErr(D.bad.length ? 'Ninguna fila coincide con los pasillos. ' + D.bad[0].why : 'No hay ninguna fila.');
+  openDlg('<h2>Traspasar hoja de inventario</h2><p style="margin:0">' + esc(H.name) + ': <b>' + D.rows.length + '</b> filas reconocidas en ' + D.faces.map(k => FC(k).id).sort().join(', ') + (D.bad.length ? ' y <b>' + D.bad.length + '</b> con la ubicación mal escrita o inexistente' : '') + '.</p>'
+    + '<label class="f">Cliente de esta hoja<input id="hj_c" class="input" value="' + esc(H.cli) + '" maxlength="60" autocomplete="off"></label>'
+    + '<p class="hint" style="margin:0">La hoja manda: lo que haya de este cliente en esos pasillos y no esté en la hoja se retira. Antes de guardar verás el resumen.</p>'
+    + '<div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="close">Cancelar</button><button type="button" class="btn btn-dark" data-a="hojaGoYes">Continuar</button></div>');
+}
+function hojaGo(){
+  const H = HOJA; if (!H) return;
+  if (typeof SYNC !== 'undefined' && SYNC.db && (!SYNC.on || SYNC.ro || !SYNC.cellsReady)) return dlgErr('Todavía no se han cargado los datos compartidos. Espera unos segundos y vuelve a pulsar.');
+  const cli = val('hj_c'); if (!cli) return dlgErr('Indica el cliente.'); H.cli = canonCli(cli);
+  const head = ['Ubicación','Pedido (CDA)','PT','Cantidad','Cliente','Fecha de entrada','Tamaño','Fila'];
+  STK = {name:H.name, si:0, hi:0, mode:'set', alm:hojaAlm().id, hoja:H, ix:{u:0, p:1, t:2, q:3, c:4, f:5, z:6},
+    sheets:[{name:'Hoja', rows:[head].concat(H.data.rows.map(d => [d.code, d.p, d.t, d.q, H.cli, d.f, d.z, d.fila]))}]};
+  stkPrevDlg();
+}
+const hojaMia = c => c.state === 'bloqueada' && String(c.reason || '').startsWith(HOJA_MARCA);
+async function hojaLeer(){
+  const c = sheetsCfg(), no = m => openDlg('<h2>No se puede leer la hoja todavía</h2><p style="margin:0">' + m + '</p><p style="margin:0">Mientras tanto: abre la hoja en Google Sheets, selecciona todo (Ctrl+A), copia (Ctrl+C) y pégala en «Cargar stock».</p><div class="row" style="justify-content:flex-end"><button type="button" class="btn" data-a="close">Cerrar</button><button type="button" class="btn btn-dark" data-a="stkOpen">Pegar la hoja</button></div>');
+  if (!c) return no('Este equipo no está conectado a Google Sheets.');
+  toast('Leyendo la hoja…');
+  let j; try { const r = await fetch(c.url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({key:c.key, op:'leerHoja', hoja:'stadler'})}); j = await r.json(); }
+  catch(e) { return no('No hay conexión con el script de Google.'); }
+  if (!j || !Array.isArray(j.rows)) return no('El script de Google aún no tiene la función de lectura (o esta clave no es la de responsable).');
+  const det = hojaDetect(j.rows); if (!det) return no('La hoja no tiene las columnas CDA, PT, CANTIDAD y UBICACION.');
+  HOJA = null; hojaStart(j.rows, String(j.name || 'INVENTARIO STADLER'), det);
+}
+Object.assign(A, { hojaLeer: () => hojaLeer(), hojaGoYes: () => hojaGo() });
+
+Object.assign(A, {
+  stkOpen: () => stkOpen(),
+  stkPick: () => { const i = $('#stkFile'); if (i) i.click(); },
+  stkPaste: () => { const t = ($('#stk_txt') || {}).value || ''; if (!t.trim()) return dlgErr('Pega primero las celdas.'); stkLoad('datos pegados de Sheets', readCsv(t.replace(/\s+$/, ''))); },
+  stkRevYes: () => stkReview(),
+  stkBack: () => STK && STK.hoja ? hojaDlg() : stkMapDlg(),
+  stkYes: () => stkApply(),
+  stkBad: () => { const I = STK; if (!I || !I.plan) return; const sh = I.sheets[I.si];
+    saveFile('filas-no-cargadas.xlsx', xlsxBlob([{name:'No cargadas', rows:[['Motivo', 'Fila original'].concat((I.hoja ? I.hoja.head : sh.rows[I.hi]).map(v => String(v ?? '')))].concat(I.plan.bad.map(b => [b.why, b.fila].concat(b.r)))}]), 'Excel descargado'); },
+  stkTpl: () => saveFile('plantilla-stock.xlsx', xlsxBlob([
+    {name:'Stock', rows:[['Ubicación','Pedido (CDA)','PT','Cantidad','Cliente','Tipo de material','Fecha de entrada','Salida prevista','Kg','Motivo de bloqueo']]},
+    {name:'Lista de ubicaciones', rows:[['Código de ubicación','Almacén','Posición']].concat(IDX.all.map(k => [k, almOf(k).nombre, posText(k)]))}]), 'Plantilla descargada')
+});
+document.addEventListener('change', ev => { if (ev.target.id === 'stkFile') stkFile(ev.target);
+  else if (ev.target.id === 'sk_sh' && STK) { STK.si = +ev.target.value; STK.ix = null; stkMapDlg(); } });
 
 /* ================= clientes: lista maestra y autocompletado ================= */
 /* lista inicial: extracto Clientes.xlsx (columna K, 84 clientes). Se puede sustituir o ampliar desde «Naves y almacenes» */
@@ -15098,7 +15354,7 @@ async function readLabel(file, st){
 }
 
 /* con la clave de operario se puede ubicar, sacar, mover y ajustar cantidades; la configuración es solo del responsable */
-const OP_BLOCK = new Set(['reset','resetYes','planEdit','planSave','planReset','planResetYes','dlgNave','naveYes','delNave','delNaveYes','dlgAlm','almYes','delAlm','delAlmYes','dlgRack','rackYes','delRack','delRackYes','dlgFaces','facesYes','erpPick','erpImpYes','erpClear','erpClearYes','cliAdd','cliDel','cliPickFile','cliImpAdd','cliImpRep','bkPick','bkYes','devOpen','proMins','proMinYes','proMinDel','proUserAdd','proUserDel','proUnblock','proDemo','proDemoOff','proDemoOffYes','lstPick','lstImpYes','lstDel','lstDelYes']);
+const OP_BLOCK = new Set(['hojaLeer','hojaGoYes','stkOpen','stkPick','stkPaste','stkRevYes','stkBack','stkYes','reset','resetYes','planEdit','planSave','planReset','planResetYes','dlgNave','naveYes','delNave','delNaveYes','dlgAlm','almYes','delAlm','delAlmYes','dlgRack','rackYes','delRack','delRackYes','dlgFaces','facesYes','erpPick','erpImpYes','erpClear','erpClearYes','cliAdd','cliDel','cliPickFile','cliImpAdd','cliImpRep','bkPick','bkYes','devOpen','proMins','proMinYes','proMinDel','proUserAdd','proUserDel','proUnblock','proDemo','proDemoOff','proDemoOffYes','lstPick','lstImpYes','lstDel','lstDelYes']);
 const isOp = () => typeof SYNC !== 'undefined' && SYNC.role === 'op';
 document.addEventListener('click', ev => { const el = ev.target.closest('[data-a]'); if (!el) return; const a = A[el.dataset.a]; if (!a) return;
   if (isOp() && OP_BLOCK.has(el.dataset.a)) { ev.preventDefault(); toast('Solo el responsable puede cambiar esto'); return; }
@@ -15123,7 +15379,7 @@ const OPS = () => { if (!DB.ops) DB.ops = {}; const o = DB.ops; if (!Array.isArr
 function curUserObj(){ let n = ''; try { n = localStorage.getItem(PUKEY) || ''; } catch(e) {} return PRO().users.find(u => u.n === n) || null; }
 function curUser(){ const u = curUserObj(); return u ? u.n : (PRO().users.length ? 'Sin identificar' : 'Oficina'); }
 const isBoss = () => !isOp() && (!PRO().users.length || (curUserObj() || {}).r === 'enc');
-const PRO_BOSS = new Set(['reset','resetYes','planEdit','planSave','planReset','planResetYes','dlgNave','naveYes','delNave','delNaveYes','dlgAlm','almYes','delAlm','delAlmYes','dlgRack','rackYes','delRack','delRackYes','dlgFaces','facesYes','erpClear','erpClearYes','bkPick','bkYes','shOff','shOffYes','cliDel','proUnblock','proMins','proMinYes','proMinDel','proUserAdd','proUserDel','proDemo','proDemoOff','proDemoOffYes']);
+const PRO_BOSS = new Set(['hojaLeer','hojaGoYes','stkOpen','stkPick','stkPaste','stkRevYes','stkBack','stkYes','reset','resetYes','planEdit','planSave','planReset','planResetYes','dlgNave','naveYes','delNave','delNaveYes','dlgAlm','almYes','delAlm','delAlmYes','dlgRack','rackYes','delRack','delRackYes','dlgFaces','facesYes','erpClear','erpClearYes','bkPick','bkYes','shOff','shOffYes','cliDel','proUnblock','proMins','proMinYes','proMinDel','proUserAdd','proUserDel','proDemo','proDemoOff','proDemoOffYes']);
 const PRO_OPEN = new Set(['tab','close','proLogin','proLoginYes','proUsersDlg','proUserAdd','goMap','face','cell','faceStep','mapView','xlsAll','dlSelf','devOpen','mapCat','mapCli','pickCat','pickCli','proExpF','proOlLv','proMore','lstSel','lstF','lstXls','lstPrint','lstLabels','dockLabels','proAge','proPick','proOrd','proOrdMap','proOrdPrint','page','oPage','clearF','selRow','selPage']);
 function proAllow(a){
   if (PRO().users.length && !curUserObj() && !PRO_OPEN.has(a)) { A.proLogin(); return false; }
@@ -16156,7 +16412,7 @@ function bnavInit(){
 A.bnavMore = () => { const hid = (DB.dev && DB.dev.tabsOcultas) || [];
   const ts = MORE_TABS.filter(([t]) => VIEWS[t] && !(hid.includes(t) && !DEV.ok) && !(isOp() && OPHIDE.has(t)));
   openDlg('<h2>¿Adónde quieres ir?</h2><div class="moregrid">' + ts.map(([t, l, s]) => '<button type="button" class="moreb' + (t === UI.tab ? ' on' : '') + '" data-a="bnavGo" data-tab="' + t + '"><b>' + l + '</b><small>' + s + '</small></button>').join('') + '</div>'
-    + '<div class="row" style="justify-content:space-between"><button type="button" class="btn" data-a="xlsAll">Exportar a Excel</button><button type="button" class="btn btn-dark" data-a="close">Cerrar</button></div>'); };
+    + '<div class="row" style="justify-content:space-between"><button type="button" class="btn" data-a="xlsAll">Exportar a Excel</button><button type="button" class="btn" data-a="stkOpen">Cargar stock</button><button type="button" class="btn" data-a="hojaLeer">Inventario Stadler</button><button type="button" class="btn btn-dark" data-a="close">Cerrar</button></div>'); };
 A.bnavGo = d => { dlg.close(); setTab(d.tab); };
 ['m3Mode', 'm3Zoom', 'm3Rot', 'm3Tilt', 'm3Fit', 'm3Detail', 'bnavMore', 'bnavGo'].forEach(x => PRO_OPEN.add(x));
 bnavInit();
