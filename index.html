@@ -16634,7 +16634,7 @@ let SUB = 'sim', LAST = null, LKEY = '';
 const touch = o => { o.u = ts(); };
 function persist(){ save(true); push(); }
 
-/* ---------- sincronización: documento config/cargas ---------- */
+/* ---------- sincronización: documento ops/cargas ---------- */
 let dirty = null, snap = null;
 function pack1(){ const c = D(); return {palets:c.palets, destinos:c.destinos, envios:c.envios, del:c.del, at:ts()}; }
 function mergeList(local, remote, del){
@@ -16656,7 +16656,7 @@ function jsonOf(o){ return JSON.stringify({p:o.palets, d:o.destinos, e:o.envios,
 async function push(){
   if (typeof SYNC === 'undefined' || !SYNC.on || SYNC.ro || !SYNC.db || SYNC.db === 'pending') return;
   const mark = dirty = {};
-  try { await SYNC.db.doc('config/cargas').set(pack1()); if (dirty === mark) dirty = null; }
+  try { await SYNC.db.doc('ops/cargas').set(pack1()); if (dirty === mark) dirty = null; }
   catch (err) { if (err && err.code === 'forbidden') dirty = null; syncErr(err); }
 }
 function apply(){
@@ -16668,7 +16668,7 @@ function apply(){
   if (!SYNC.ro && (!snap.exists || jsonOf(snap.data || {}) !== jsonOf({palets:D().palets, destinos:D().destinos, envios:D().envios, del:D().del}))) push();
 }
 function subscribe(db){
-  db.doc('config/cargas').onSnapshot(s => {
+  db.doc('ops/cargas').onSnapshot(s => {
     if (s.metadata && s.metadata.fromCache && !s.exists) return;
     const d = s.exists ? (s.data() || {}) : null;
     snap = {exists:s.exists, data:d ? {palets:d.palets, destinos:d.destinos, envios:d.envios, del:d.del} : null};
@@ -16806,7 +16806,6 @@ function regView(){
   return h + '</div>';
 }
 function view(){
-  if (!isBoss()) return '<div class="titlebar"><h2>Cargas</h2></div><div class="card"><p style="margin:0">Esta sección es solo para el encargado.</p></div>';
   D();
   return '<div class="titlebar"><h2>Cargas</h2><span class="sub">Simulador de carga de camión, tarifas y registro de envíos</span></div>'
     + '<div class="row cgtabs"><button type="button" class="btn ' + (SUB === 'sim' ? 'btn-dark' : '') + '" data-a="cgSub" data-s="sim">Simulador</button><button type="button" class="btn ' + (SUB === 'reg' ? 'btn-dark' : '') + '" data-a="cgSub" data-s="reg">Registro de envíos</button></div>'
@@ -16839,7 +16838,7 @@ document.addEventListener('change', ev => { const el = ev.target; if (!el || !el
   else if (el.dataset.cgl === 'qty') persist(); });
 
 /* ---------- acciones ---------- */
-const boss = () => { if (!isBoss()) { toast('Solo el responsable puede cambiar esto'); return false; } return true; };
+const boss = () => true;
 const gv = id => { const e = document.getElementById(id); return e ? e.value : ''; };
 const act = {
   cgSub: d => { SUB = d.s === 'reg' ? 'reg' : 'sim'; render(); },
@@ -16904,7 +16903,7 @@ VIEWS.carg = CG.view;
 Object.assign(A, CG.act);
 
 /* ================= Barra inferior para móvil y menú «Más» con botones grandes ================= */
-const OPHIDE = new Set(['ped', 'naves', 'carg']);
+const OPHIDE = new Set(['ped', 'naves']);
 /* con la clave de operario se ocultan los botones que solo puede usar el responsable */
 function opTidy(){ if (!isOp()) return; document.querySelectorAll('#app [data-a], header [data-a], .devfoot [data-a]').forEach(el => { if (OP_BLOCK.has(el.dataset.a)) el.hidden = true; }); }
 const BN_ICO = {
