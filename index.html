@@ -16622,6 +16622,10 @@ function D(){
     STD.forEach(p => c.palets.push({id:nid(), name:p.name, l:p.l, w:p.w, h:p.h, peso:p.peso, stack:p.stack, rot:true, u:ts()}));
     f.lines = [{pid:c.palets[0].id, qty:20}, {pid:c.palets[1].id, qty:6}];
   }
+  if (!c.imp1) { c.imp1 = 1;
+    [['Vitoria-Lazkao', 950], ['Salvat-Irun', 800]].forEach(x => { if (!c.destinos.some(d => d.name === x[0])) c.destinos.push({id:nid(), name:x[0], km:550, rT:x[1], rM:0, rK:0, useT:true, useM:true, useK:true, mBase:'len', u:ts()}); });
+    [['Vitoria-Lazkao', 950, 6, 3800, 1797345651098], ['Salvat-Irun', 800, 16, 10300, 1797346443502]].forEach(x => { const t = new Date(x[4]).toISOString(); if (!c.envios.some(e => e.ts === t && e.dest === x[0])) c.envios.push({id:nid(), ts:t, dest:x[0], note:'CAF', truck:'Tráiler estándar 13,6 m', loaded:x[2], total:x[2], usedLen:x[3], ldm:0, price:x[1], km:550, palets:'', u:ts()}); });
+    c.envios.sort((a, b) => String(b.ts).localeCompare(String(a.ts))); }
   return c;
 }
 const palById = id => D().palets.find(p => p.id === id);
