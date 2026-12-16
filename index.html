@@ -694,6 +694,18 @@ section.flash{box-shadow:0 0 0 3px var(--yellow);transition:box-shadow .3s}
 }
 body.isop .devfoot .devlink{display:none}
 
+
+/* Cargas */
+.cgsplit{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:14px;align-items:start}
+@media(max-width:900px){.cgsplit{grid-template-columns:1fr}}
+.cgg4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cgg3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cgline,.cgadd{display:flex;gap:6px;align-items:center;margin-bottom:6px}.cgline select,.cgadd select{flex:1;min-width:0}.cgq{width:78px;flex:none}
+.cgdot{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;flex:none;vertical-align:-1px}
+.cgrate{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}.cgrate>label:first-child{display:flex;gap:6px;align-items:center;font-weight:600;margin-bottom:4px}
+.cgtabs{margin:4px 0 12px;gap:8px}.cgscroll{overflow-x:auto}.cgsvg{width:100%;min-width:560px;height:auto;display:block;color:var(--tx)}
+.cgfloor{fill:var(--soft);stroke:var(--line2);stroke-width:1.5}.cgcab{fill:var(--line);stroke:var(--line2)}.cgax{stroke:var(--muted);stroke-width:1.2}
+.cgtx{font-size:11px;fill:var(--muted)}.cgtb{font-size:13px;font-weight:700;fill:var(--tx)}.cgtg{font-size:12px;font-weight:600;fill:var(--muted)}
+.kpi.cghi{border-color:var(--yellow)}
 </style></head><body><header>
   <div class="hwrap">
     <a class="logo" href="#" data-a="tab" data-tab="ini" aria-label="Recam Laser · almacenes">
@@ -716,6 +728,7 @@ body.isop .devfoot .devlink{display:none}
       <button data-a="tab" data-tab="mov">Movimientos</button>
       <button data-a="tab" data-tab="inv">Inventario</button>
       <button data-a="tab" data-tab="pda">PDA</button>
+      <button data-a="tab" data-tab="carg">Cargas</button>
       <button data-a="tab" data-tab="naves">Naves y almacenes</button>
     </nav>
     <div class="hright"><button type="button" id="proUser" data-a="proLogin">Usuarios</button><span id="savedInfo">Datos solo en este equipo</span><button data-a="xlsAll">Exportar a Excel</button><button data-a="dlSelf">Descargar HTML</button></div>
@@ -15237,11 +15250,11 @@ function sheetsDb(cfg){
 }
 
 /* ---- copia de seguridad (para pasar los datos de un sitio a otro) ---- */
-function backupObj(){ return {app:'almacenes-recam', v:1, at:new Date().toISOString(), naves:DB.naves, alms:DB.alms, expV:DB.expV || 0, dev:DB.dev || {tabsOcultas:[], devHash:''}, ops:DB.ops || {}, cells:DB.cells, log:DB.log, erp:DB.erp || null, clis:Array.isArray(DB.clis) ? DB.clis : null}; }
+function backupObj(){ return {app:'almacenes-recam', v:1, at:new Date().toISOString(), naves:DB.naves, alms:DB.alms, expV:DB.expV || 0, dev:DB.dev || {tabsOcultas:[], devHash:''}, ops:DB.ops || {}, cells:DB.cells, log:DB.log, erp:DB.erp || null, clis:Array.isArray(DB.clis) ? DB.clis : null, cargas:DB.cargas || null}; }
 function restoreBackup(b){
   DB.naves = b.naves; DB.alms = b.alms; DB.expV = b.expV || DB.expV; DB.dev = b.dev || DB.dev; DB.ops = b.ops || {};
   DB.cells = {}; Object.keys(b.cells || {}).forEach(k => { DB.cells[k] = b.cells[k]; });
-  DB.log = (b.log || []).map(e => Object.assign({id:e.id || newLogId()}, e)); DB.erp = b.erp || null; if (b.clis) DB.clis = b.clis;
+  DB.log = (b.log || []).map(e => Object.assign({id:e.id || newLogId()}, e)); DB.erp = b.erp || null; if (b.clis) DB.clis = b.clis; if (b.cargas) DB.cargas = b.cargas;
   buildIndex(); UI.cell = null; UI.face = null; ensureAlm(); save(true);
   if (typeof SYNC !== 'undefined' && SYNC.on && !SYNC.ro) { SYNC.cfg = null; const have = new Set(); SYNC.logq = DB.log.slice().reverse().filter(e => !have.has(e.id) && have.add(e.id)).map(plain); queueSync(); erpPush(!DB.erp); cliPush(); }
 }
@@ -15956,7 +15969,7 @@ function tryOnline(){
   if (SYNC.on || !SYNC.got.cfg || !SYNC.got.cells || !SYNC.got.ops) return;
   SYNC.on = true; SYNC.slow = false; clearTimeout(SYNC.slowT);
   const had = pendRestore(); SYNC.synced = true;
-  setStatus(); erpApply(); cliApply(); buildIndex(); ensureExpNames();
+  setStatus(); erpApply(); cliApply(); CG.apply(); buildIndex(); ensureExpNames();
   try { localStorage.setItem(KEY, JSON.stringify(DB)); } catch(e) {}
   if (had) toast('Enviando los cambios que quedaron pendientes en este dispositivo');
   queueSync(); schedRender();
@@ -15985,7 +15998,7 @@ function startSync(db){
     if (SYNC.remoteCfg) { applyCells(); buildIndex(); if (live(q)) { SYNC.got.cells = true; tryOnline(); } if (SYNC.on) ensureExpNames(); schedRender(); }
     else if (live(q)) SYNC.got.cells = true; }, syncErr);
   erpSubscribe(db);
-  cliSubscribe(db);
+  cliSubscribe(db); CG.subscribe(db);
   db.collection('log').orderBy('day', 'desc').limit(120).onSnapshot(q => { if (!SYNC.remoteCfg) return; const arr = [];
     q.docs.forEach(d => { const e = (d.data() || {}).e || {}; Object.keys(e).forEach(k => arr.push(normLog(e[k]))); });
     const have = new Set(arr.map(x => x.id)); const pend = SYNC.logq.filter(x => !have.has(x.id));
@@ -16387,8 +16400,507 @@ function ensureDist(){
   return ch;
 }
 
+/* ===== Cargas: simulador de carga de camión, tarifas y registro de envíos ===== */
+const CG = (function(){
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function contains(a,b){return b.x>=a.x&&b.y>=a.y&&b.x+b.dx<=a.x+a.dx&&b.y+b.dy<=a.y+a.dy}
+
+function splitFree(free,r){
+  const out=[];
+  for(const f of free){
+    if(r.x>=f.x+f.dx||r.x+r.dx<=f.x||r.y>=f.y+f.dy||r.y+r.dy<=f.y){out.push(f);continue}
+    if(r.x>f.x)out.push({x:f.x,y:f.y,dx:r.x-f.x,dy:f.dy});
+    if(r.x+r.dx<f.x+f.dx)out.push({x:r.x+r.dx,y:f.y,dx:f.x+f.dx-(r.x+r.dx),dy:f.dy});
+    if(r.y>f.y)out.push({x:f.x,y:f.y,dx:f.dx,dy:r.y-f.y});
+    if(r.y+r.dy<f.y+f.dy)out.push({x:f.x,y:r.y+r.dy,dx:f.dx,dy:f.y+f.dy-(r.y+r.dy)});
+  }
+  const res=[];
+  for(let i=0;i<out.length;i++){
+    let inside=false;
+    for(let j=0;j<out.length;j++){
+      if(i!==j&&contains(out[j],out[i])&&(!contains(out[i],out[j])||j<i)){inside=true;break}
+    }
+    if(!inside)res.push(out[i]);
+  }
+  return res;
+}
+
+/* Colocación "abajo-izquierda": cada palet va al hueco que termina antes a lo largo del camión. */
+function pack(items,order,binL,binW,mode){
+  let free=[{x:0,y:0,dx:binL,dy:binW}];
+  const placed=[],left=[];let usedEnd=0,loaded=0;
+  for(const idx of order){
+    const it=items[idx];
+    let best=null,b1=0,b2=0;
+    for(const f of free){
+      for(let oi=0;oi<it.orients.length;oi++){
+        const o=it.orients[oi];
+        if(o[0]<=f.dx&&o[1]<=f.dy){
+          const s1=f.x+o[0];
+          const s2=mode===0?f.y:Math.min(f.dx-o[0],f.dy-o[1]);
+          if(!best||s1<b1||(s1===b1&&s2<b2)){best={f,o,oi};b1=s1;b2=s2}
+        }
+      }
+    }
+    if(!best){left.push(it);continue}
+    const r={x:best.f.x,y:best.f.y,dx:best.o[0],dy:best.o[1]};
+    placed.push({it,r,rot:best.oi===1});
+    loaded+=it.levels;
+    if(r.x+r.dx>usedEnd)usedEnd=r.x+r.dx;
+    free=splitFree(free,r);
+  }
+  return {placed,left,usedEnd,loaded,free};
+}
+
+function better(a,b){
+  if(!b)return true;
+  if(a.loaded!==b.loaded)return a.loaded>b.loaded;
+  return a.usedEnd<b.usedEnd-1e-9;
+}
+
+function optimize(items,binL,binW,opts){
+  const n=items.length;
+  if(!n)return {placed:[],left:[],usedEnd:0,loaded:0,free:[{x:0,y:0,dx:binL,dy:binW}]};
+  const t0=performance.now(),budget=opts.budget||300;
+  const idx=items.map((_,i)=>i);
+  let best=null;
+  const totalArea=items.reduce((s,it)=>s+it.l*it.w,0);
+  const lb=totalArea/binW;
+  const tryOrder=(order)=>{
+    for(let mode=0;mode<2;mode++){
+      const r=pack(items,order,binL,binW,mode);
+      if(better(r,best))best=r;
+    }
+  };
+  const byList=idx.slice();
+  if(opts.order==='list'){tryOrder(byList);return best}
+  const mx=i=>Math.max(items[i].l,items[i].w),mn=i=>Math.min(items[i].l,items[i].w);
+  const sorts=[
+    (a,b)=>items[b].l*items[b].w-items[a].l*items[a].w||a-b,
+    (a,b)=>mx(b)-mx(a)||a-b,
+    (a,b)=>mn(b)-mn(a)||a-b,
+    (a,b)=>items[b].w-items[a].w||a-b,
+    (a,b)=>items[a].l-items[b].l||a-b
+  ];
+  tryOrder(byList);
+  for(const c of sorts)tryOrder(idx.slice().sort(c));
+  const rnd=mulberry32(opts.seed||12345);
+  const typeIds=[...new Set(items.map(i=>i.ti))];
+  let iter=0;
+  while(iter<700&&performance.now()-t0<budget){
+    iter++;
+    let order;
+    if(iter%2){
+      order=idx.slice();
+      for(let i=n-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+    }else{
+      const ts=typeIds.slice();
+      for(let i=ts.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[ts[i],ts[j]]=[ts[j],ts[i]]}
+      order=[];
+      for(const t of ts)for(const i of idx)if(items[i].ti===t)order.push(i);
+    }
+    tryOrder(order);
+    if(best.left.length===0&&best.usedEnd-(opts.gap||0)<=lb*1.0001)break;
+  }
+  return best;
+}
+
+function extraFit(free,orients){
+  let fr=free,n=0;
+  while(n<400){
+    let best=null,b1=0,b2=0;
+    for(const f of fr)for(const o of orients){
+      if(o[0]<=f.dx&&o[1]<=f.dy){
+        const s1=f.x+o[0],s2=f.y;
+        if(!best||s1<b1||(s1===b1&&s2<b2)){best={f,o};b1=s1;b2=s2}
+      }
+    }
+    if(!best)break;
+    fr=splitFree(fr,{x:best.f.x,y:best.f.y,dx:best.o[0],dy:best.o[1]});n++;
+  }
+  return n;
+}
+
+/* Calcula el plan de carga completo. input: {L,W,H,P,gap,order,types:[{name,l,w,h,qty,peso,stack,rot}]} (cm, kg) */
+function plan(input){
+  const {L,W,H,gap,order}=input;
+  const T=input.types.map((t,i)=>{
+    const levels=t.stack>1?Math.max(1,Math.min(t.stack,Math.floor(H/Math.max(t.h,1)))):1;
+    const orients=[[t.l+gap,t.w+gap]];
+    if(t.rot&&t.l!==t.w)orients.push([t.w+gap,t.l+gap]);
+    const fitsWidth=orients.some(o=>o[1]<=W+gap);
+    const tooTall=t.h>H;
+    return {...t,i,levels,orients,fitsWidth,tooTall,loadable:fitsWidth&&!tooTall&&t.qty>0};
+  });
+  const items=[];
+  let capped=false;
+  T.forEach(t=>{
+    if(!t.loadable)return;
+    const full=Math.floor(t.qty/t.levels),rem=t.qty%t.levels;
+    const push=lv=>{
+      if(items.length>=800){capped=true;return}
+      items.push({ti:t.i,levels:lv,l:t.l+gap,w:t.w+gap,orients:t.orients});
+    };
+    for(let k=0;k<full;k++)push(t.levels);
+    if(rem)push(rem);
+  });
+  const best=optimize(items,L+gap,W+gap,{order,gap,budget:320,seed:20260101});
+  const placed=best.placed.map(p=>({
+    ti:p.it.ti,levels:p.it.levels,x:p.r.x,y:p.r.y,l:p.r.dx-gap,w:p.r.dy-gap,rot:p.rot
+  })).sort((a,b)=>a.x-b.x||a.y-b.y);
+  placed.forEach((p,k)=>p.n=k+1);
+  const usedLen=placed.length?Math.max(...placed.map(p=>p.x+p.l)):0;
+  const loadedByType=T.map(()=>0),footByType=T.map(()=>0),rotByType=T.map(()=>0);
+  let footArea=0,volume=0,weight=0,maxH=0;
+  placed.forEach(p=>{
+    const t=T[p.ti];
+    loadedByType[p.ti]+=p.levels;footByType[p.ti]+=1;if(p.rot)rotByType[p.ti]+=1;
+    footArea+=p.l*p.w;
+    volume+=p.l*p.w*t.h*p.levels;
+    weight+=t.peso*p.levels;
+    maxH=Math.max(maxH,t.h*p.levels);
+  });
+  const totalQty=T.reduce((s,t)=>s+t.qty,0);
+  const loaded=loadedByType.reduce((a,b)=>a+b,0);
+  const extra=T.map(t=>t.loadable?extraFit(best.free,t.orients)*t.levels:0);
+  let needLen=null;
+  if(loaded<totalQty){
+    const feas=items.filter(it=>it.orients.some(o=>o[1]<=W+gap));
+    if(feas.length){
+      const all=optimize(feas,1e6,W+gap,{order,gap,budget:220,seed:7});
+      needLen=all.usedEnd-gap;
+    }
+  }
+  return {L,W,H,P:input.P,gap,T,placed,usedLen,free:L-usedLen,footArea,
+    ldm:footArea/W,floorPct:footArea/(L*W),usedPct:usedLen>0?footArea/(usedLen*W):0,
+    volume,volPct:volume/(L*W*H),weight,maxH,totalQty,loaded,
+    loadedByType,footByType,rotByType,extra,needLen,capped};
+}
+
+const PCOL = ['#2563eb', '#c2570c', '#0f8a5f', '#b83280', '#6d45e0', '#b42318', '#0e7490', '#8a6d0b'];
+const TRUCKS = [
+  {id:'trailer', name:'Tráiler estándar 13,6 m', L:13600, W:2480, H:2700, P:24000},
+  {id:'mega', name:'Tráiler mega 13,6 m', L:13600, W:2480, H:3000, P:24000},
+  {id:'rigido96', name:'Camión rígido 9,6 m', L:9600, W:2450, H:2500, P:14000},
+  {id:'rigido72', name:'Camión rígido 7,2 m', L:7200, W:2450, H:2400, P:9000},
+  {id:'furgon', name:'Furgón grande 4,2 m', L:4200, W:2050, H:2100, P:1500},
+  {id:'c20', name:'Contenedor 20 pies', L:5900, W:2350, H:2390, P:28000},
+  {id:'c40', name:'Contenedor 40 pies', L:12030, W:2350, H:2390, P:26500},
+  {id:'custom', name:'Personalizado'}
+];
+const STD = [
+  {name:'Europalet', l:1200, w:800, h:1400, peso:350, stack:1},
+  {name:'Palet industrial', l:1200, w:1000, h:1500, peso:500, stack:1},
+  {name:'Medio palet', l:800, w:600, h:1000, peso:120, stack:2},
+  {name:'Palet cuadrado', l:1000, w:1000, h:1400, peso:400, stack:1}
+];
+const fmt = (v, d) => (+v || 0).toLocaleString('es-ES', {minimumFractionDigits:d || 0, maximumFractionDigits:d || 0});
+const eur = v => (+v || 0).toLocaleString('es-ES', {style:'currency', currency:'EUR'});
+const m2 = mm => fmt(mm / 1000, 2);
+const num = v => { const n = parseFloat(String(v === undefined || v === null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const ts = () => new Date().toISOString();
+
+/* ---------- datos (DB.cargas) ---------- */
+function D(){
+  let c = DB.cargas;
+  if (!c || typeof c !== 'object') c = DB.cargas = {};
+  if (!Array.isArray(c.palets)) c.palets = [];
+  if (!Array.isArray(c.destinos)) c.destinos = [];
+  if (!Array.isArray(c.envios)) c.envios = [];
+  if (!c.del || typeof c.del !== 'object') c.del = {};
+  if (!c.form || typeof c.form !== 'object') c.form = {};
+  const f = c.form;
+  if (!f.truck) f.truck = {sel:'trailer', L:13600, W:2480, H:2700, P:24000};
+  if (!Array.isArray(f.lines)) f.lines = [];
+  if (f.gap === undefined) f.gap = 0;
+  if (!f.price) f.price = {dest:'', km:0, rT:0, rM:0, rK:0, useT:true, useM:true, useK:true, mBase:'len'};
+  if (!c.seeded && !c.palets.length) {
+    c.seeded = true;
+    STD.forEach(p => c.palets.push({id:nid(), name:p.name, l:p.l, w:p.w, h:p.h, peso:p.peso, stack:p.stack, rot:true, u:ts()}));
+    f.lines = [{pid:c.palets[0].id, qty:20}, {pid:c.palets[1].id, qty:6}];
+  }
+  return c;
+}
+const palById = id => D().palets.find(p => p.id === id);
+const destById = id => D().destinos.find(p => p.id === id);
+let SUB = 'sim', LAST = null, LKEY = '';
+const touch = o => { o.u = ts(); };
+function persist(){ save(true); push(); }
+
+/* ---------- sincronización: documento config/cargas ---------- */
+let dirty = null, snap = null;
+function pack1(){ const c = D(); return {palets:c.palets, destinos:c.destinos, envios:c.envios, del:c.del, at:ts()}; }
+function mergeList(local, remote, del){
+  const m = {};
+  (remote || []).forEach(x => { if (x && x.id) m[x.id] = x; });
+  local.forEach(x => { if (x && x.id && (!m[x.id] || String(x.u || '') > String(m[x.id].u || ''))) m[x.id] = x; });
+  return Object.keys(m).filter(id => !(del[id] && String(del[id]) >= String(m[id].u || ''))).map(id => m[id]);
+}
+function mergeIn(r){
+  const c = D(); r = r || {};
+  const del = Object.assign({}, r.del || {}, c.del);
+  Object.keys(r.del || {}).forEach(k => { if (String((r.del || {})[k]) > String(del[k] || '')) del[k] = r.del[k]; });
+  c.del = del;
+  c.palets = mergeList(c.palets, r.palets, del);
+  c.destinos = mergeList(c.destinos, r.destinos, del);
+  c.envios = mergeList(c.envios, r.envios, del).sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || '')));
+}
+function jsonOf(o){ return JSON.stringify({p:o.palets, d:o.destinos, e:o.envios, x:o.del}); }
+async function push(){
+  if (typeof SYNC === 'undefined' || !SYNC.on || SYNC.ro || !SYNC.db || SYNC.db === 'pending') return;
+  const mark = dirty = {};
+  try { await SYNC.db.doc('config/cargas').set(pack1()); if (dirty === mark) dirty = null; }
+  catch (err) { if (err && err.code === 'forbidden') dirty = null; syncErr(err); }
+}
+function apply(){
+  if (!snap || typeof SYNC === 'undefined' || !SYNC.on || dirty) return;
+  const before = jsonOf(D());
+  mergeIn(snap.data);
+  const after = jsonOf(D());
+  if (before !== after) { save(true); schedRender(); }
+  if (!SYNC.ro && (!snap.exists || jsonOf(snap.data || {}) !== jsonOf({palets:D().palets, destinos:D().destinos, envios:D().envios, del:D().del}))) push();
+}
+function subscribe(db){
+  db.doc('config/cargas').onSnapshot(s => {
+    if (s.metadata && s.metadata.fromCache && !s.exists) return;
+    const d = s.exists ? (s.data() || {}) : null;
+    snap = {exists:s.exists, data:d ? {palets:d.palets, destinos:d.destinos, envios:d.envios, del:d.del} : null};
+    apply();
+  }, syncErr);
+}
+
+/* ---------- cálculo ---------- */
+function typesFromLines(){
+  const f = D().form, out = [];
+  f.lines.forEach((ln, i) => {
+    const p = palById(ln.pid); if (!p) return;
+    out.push({name:p.name, l:num(p.l), w:num(p.w), h:num(p.h), qty:Math.max(0, Math.floor(num(ln.qty))), peso:num(p.peso), stack:Math.max(1, Math.floor(num(p.stack)) || 1), rot:p.rot !== false, color:PCOL[i % PCOL.length]});
+  });
+  return out;
+}
+function calc(){
+  const f = D().form, t = f.truck;
+  const L = num(t.L), W = num(t.W), H = num(t.H);
+  const types = typesFromLines().filter(x => x.l > 0 && x.w > 0 && x.h > 0);
+  if (!(L > 0 && W > 0 && H > 0) || !types.length) return null;
+  const key = JSON.stringify([L, W, H, t.P, f.gap, types]);
+  if (key === LKEY && LAST) return LAST;
+  const r = plan({L:L, W:W, H:H, P:num(t.P), gap:Math.max(0, num(f.gap)), order:'free', types:types});
+  r.T.forEach((x, i) => { x.color = types[i].color; });
+  LKEY = key; LAST = r; return r;
+}
+function price(r){
+  const p = D().form.price, km = Math.max(0, num(p.km));
+  const metros = (p.mBase === 'ldm' ? r.ldm : r.usedLen) / 1000;
+  const aT = p.useT ? Math.max(0, num(p.rT)) : 0, aM = p.useM ? metros * Math.max(0, num(p.rM)) : 0, aK = p.useK ? km * Math.max(0, num(p.rK)) : 0;
+  return {metros:metros, km:km, aT:aT, aM:aM, aK:aK, total:aT + aM + aK};
+}
+
+/* ---------- dibujo ---------- */
+function topSVG(r){
+  const L = r.L, W = r.W, s = Math.min(1000 / L, 440 / W), px = 58, padR = 26, padT = 38, padB = 70;
+  const bw = L * s, bh = W * s, VW = px + bw + padR, VH = padT + bh + padB;
+  let o = '<svg class="cgsvg" viewBox="0 0 ' + VW.toFixed(1) + ' ' + VH.toFixed(1) + '" role="img" aria-label="Vista desde arriba del remolque"><defs><pattern id="cghatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="9" stroke="#98a2b3" stroke-width="2"/></pattern></defs>';
+  o += '<rect class="cgcab" x="6" y="' + (padT + bh * .16).toFixed(1) + '" width="' + (px - 14) + '" height="' + (bh * .68).toFixed(1) + '" rx="7"/><text class="cgtx" transform="translate(' + (px / 2 - 1).toFixed(1) + ' ' + (padT + bh / 2).toFixed(1) + ') rotate(-90)" text-anchor="middle">CABINA</text>';
+  o += '<rect class="cgfloor" x="' + px + '" y="' + padT + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '"/>';
+  if (r.usedLen < L) o += '<rect x="' + (px + r.usedLen * s).toFixed(1) + '" y="' + padT + '" width="' + ((L - r.usedLen) * s).toFixed(1) + '" height="' + bh.toFixed(1) + '" fill="url(#cghatch)" opacity=".5"/>';
+  let step = 1000; for (const c of [500, 1000, 2000, 5000, 10000]) if (c * s >= 34) { step = c; break; }
+  for (let c = 0; c <= L + 0.01; c += step) { const X = px + c * s;
+    o += '<line class="cgax" x1="' + X.toFixed(1) + '" y1="' + (padT - 7) + '" x2="' + X.toFixed(1) + '" y2="' + padT + '"/><text class="cgtx" x="' + X.toFixed(1) + '" y="' + (padT - 12) + '" text-anchor="middle">' + fmt(c / 1000, step < 1000 ? 1 : 0) + '</text>'; }
+  o += '<text class="cgtx" x="' + (px + bw) + '" y="14" text-anchor="end">metros desde la cabina</text>';
+  r.placed.forEach(p => {
+    const t = r.T[p.ti], X = px + p.x * s, Y = padT + p.y * s, w = p.l * s, h = p.w * s, small = Math.min(w, h), fs = Math.max(8, Math.min(15, small * .34));
+    o += '<g><title>' + p.n + '. ' + esc(t.name) + ' ' + t.l + '×' + t.w + ' mm' + (p.levels > 1 ? ' · apilado ×' + p.levels : '') + (p.rot ? ' · girado 90°' : '') + '</title><rect x="' + X.toFixed(1) + '" y="' + Y.toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2" fill="' + t.color + '" fill-opacity=".92" stroke="#fff" stroke-width="1"/>';
+    if (small >= 17) o += '<text x="' + (X + w / 2).toFixed(1) + '" y="' + (Y + h / 2 + fs * .35).toFixed(1) + '" text-anchor="middle" font-size="' + fs.toFixed(1) + '" fill="#fff" font-weight="700">' + p.n + (p.levels > 1 ? '×' + p.levels : '') + '</text>';
+    o += '</g>';
+  });
+  const y0 = padT + bh + 16, xu = px + r.usedLen * s, xe = px + bw;
+  if (r.usedLen > 0) {
+    o += '<line class="cgax" x1="' + px + '" y1="' + y0 + '" x2="' + xu.toFixed(1) + '" y2="' + y0 + '"/><text class="cgtb" x="' + ((px + xu) / 2).toFixed(1) + '" y="' + (y0 + 20) + '" text-anchor="middle">' + m2(r.usedLen) + ' m ocupados</text>';
+    o += '<line x1="' + xu.toFixed(1) + '" y1="' + padT + '" x2="' + xu.toFixed(1) + '" y2="' + y0 + '" stroke="currentColor" stroke-dasharray="4 3" stroke-width="1.2"/>';
+  }
+  if (r.free > 5) o += '<line class="cgax" x1="' + xu.toFixed(1) + '" y1="' + (y0 + 34) + '" x2="' + xe.toFixed(1) + '" y2="' + (y0 + 34) + '"/><text class="cgtg" x="' + xe.toFixed(1) + '" y="' + (y0 + 54) + '" text-anchor="end">' + m2(r.free) + ' m libres hasta las puertas</text>';
+  return o + '<text class="cgtx" transform="translate(' + (xe + 17).toFixed(1) + ' ' + (padT + bh / 2).toFixed(1) + ') rotate(90)" text-anchor="middle">PUERTAS</text></svg>';
+}
+function sideSVG(r){
+  const L = r.L, H = r.H, s = Math.min(1000 / L, 440 / r.W), px = 58, padR = 26, padT = 26, padB = 40, bw = L * s, bh = H * s, base = padT + bh;
+  let o = '<svg class="cgsvg" viewBox="0 0 ' + (px + bw + padR).toFixed(1) + ' ' + (padT + bh + padB).toFixed(1) + '" role="img" aria-label="Vista lateral">';
+  o += '<rect class="cgfloor" x="' + px + '" y="' + padT + '" width="' + bw.toFixed(1) + '" height="' + bh.toFixed(1) + '"/>';
+  r.placed.forEach(p => { const t = r.T[p.ti], hh = Math.min(H, t.h * p.levels) * s;
+    o += '<rect x="' + (px + p.x * s).toFixed(1) + '" y="' + (base - hh).toFixed(1) + '" width="' + (p.l * s).toFixed(1) + '" height="' + hh.toFixed(1) + '" fill="' + t.color + '" fill-opacity=".3" stroke="' + t.color + '" stroke-width="1.2"/>'; });
+  if (r.maxH > 0) { const yy = base - r.maxH * s; o += '<line x1="' + px + '" y1="' + yy.toFixed(1) + '" x2="' + (px + bw).toFixed(1) + '" y2="' + yy.toFixed(1) + '" stroke="currentColor" stroke-dasharray="5 4" stroke-width="1.2"/><text class="cgtb" x="' + (px + 6) + '" y="' + (yy - 6).toFixed(1) + '">Altura máxima de carga: ' + fmt(r.maxH) + ' mm</text>'; }
+  o += '<text class="cgtx" x="' + (px - 6) + '" y="' + (padT + 10) + '" text-anchor="end">' + H + '</text><text class="cgtx" x="' + (px - 6) + '" y="' + base + '" text-anchor="end">0</text>';
+  return o + '<text class="cgtx" x="' + px + '" y="' + (base + 18) + '">cabina</text><text class="cgtx" x="' + (px + bw) + '" y="' + (base + 18) + '" text-anchor="end">puertas</text></svg>';
+}
+
+/* ---------- vista ---------- */
+const kpi = (l, v, s, hi) => '<div class="kpi' + (hi ? ' cghi' : '') + '"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + (s || '&nbsp;') + '</div></div>';
+const inp = (id, v, o) => '<label class="f">' + esc(o.l) + '<input class="input" data-cg="' + id + '" id="cg_' + id + '" type="' + (o.t || 'number') + '"' + (o.t === 'text' ? '' : ' min="0" step="' + (o.st || 1) + '" inputmode="decimal"') + ' value="' + esc(v === 0 && o.blank ? '' : v) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '></label>';
+function out(){
+  const r = calc(), f = D().form;
+  if (!r) return '<div class="card"><p class="muted" style="margin:0">Añade al menos un tipo de palet con cantidad y revisa las medidas del vehículo.</p></div>';
+  const pr = price(r), ok = pr.total > 0, perM = ok && r.usedLen > 0 ? pr.total / (r.usedLen / 1000) : 0;
+  let h = '<div class="kpis">' + kpi('Metros lineales ocupados', m2(r.usedLen) + ' m', 'de ' + m2(r.L) + ' m', true) + kpi('Metros libres', m2(Math.max(0, r.free)) + ' m', 'hasta las puertas') + kpi('Metros de carga (LDM)', m2(r.ldm) + ' m', 'huella ÷ ancho')
+    + kpi('Palets cargados', r.loaded + ' / ' + r.totalQty, r.loaded < r.totalQty ? '<b style="color:var(--red)">' + (r.totalQty - r.loaded) + ' no caben</b>' + (r.needLen ? ' · harían falta ' + m2(r.needLen) + ' m' : '') : 'todo cabe')
+    + kpi('Suelo aprovechado', fmt(r.floorPct * 100) + ' %', 'zona ocupada ' + fmt(r.usedPct * 100) + ' %') + kpi('Peso', fmt(r.weight) + ' kg', r.P > 0 ? (r.weight > r.P ? '<b style="color:var(--red)">supera ' + fmt(r.P) + ' kg</b>' : 'de ' + fmt(r.P) + ' kg') : '')
+    + kpi('Precio estimado', ok ? eur(pr.total) : '—', ok && r.loaded ? eur(pr.total / r.loaded) + ' por palet' : 'rellena la tarifa', true) + kpi('Coste por metro lineal', ok && r.usedLen > 0 ? eur(perM) : '—', ok && r.ldm > 0 ? eur(pr.total / (r.ldm / 1000)) + ' por metro LDM' : 'rellena la tarifa', true) + '</div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Vista desde arriba</h3><div class="cgscroll">' + topSVG(r) + '</div><h3 style="margin:14px 0 8px">Vista lateral</h3><div class="cgscroll">' + sideSVG(r) + '</div></div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Detalle por palet</h3><div class="tablebox"><table><thead><tr><th>Palet</th><th class="num">Pedidos</th><th class="num">Cargados</th><th class="num">Sin cargar</th><th class="num">Aún caben</th></tr></thead><tbody>'
+    + r.T.map((t, i) => '<tr><td><i class="cgdot" style="background:' + t.color + '"></i>' + esc(t.name) + ' <span class="muted">' + t.l + '×' + t.w + '</span></td><td class="num">' + t.qty + '</td><td class="num">' + r.loadedByType[i] + '</td><td class="num"' + (t.qty - r.loadedByType[i] > 0 ? ' style="color:var(--red)"' : '') + '>' + (t.qty - r.loadedByType[i]) + '</td><td class="num">+' + r.extra[i] + '</td></tr>').join('') + '</tbody></table></div>';
+  const rows = [];
+  if (f.price.useT && num(f.price.rT) > 0) rows.push(['Tráiler completo', '1 tráiler', eur(num(f.price.rT)) + ' / tráiler', pr.aT]);
+  if (f.price.useM && num(f.price.rM) > 0) rows.push([f.price.mBase === 'ldm' ? 'Metros de carga (LDM)' : 'Metros lineales ocupados', fmt(pr.metros, 2) + ' m', eur(num(f.price.rM)) + ' / m', pr.aM]);
+  if (f.price.useK && num(f.price.rK) > 0) rows.push(['Kilómetros', fmt(pr.km) + ' km', eur(num(f.price.rK)) + ' / km', pr.aK]);
+  if (rows.length) h += '<h3 style="margin:14px 0 8px">Precio del envío</h3><div class="tablebox"><table><thead><tr><th>Concepto</th><th class="num">Cantidad</th><th class="num">Tarifa</th><th class="num">Importe</th></tr></thead><tbody>' + rows.map(x => '<tr><td>' + x[0] + '</td><td class="num">' + x[1] + '</td><td class="num">' + x[2] + '</td><td class="num">' + eur(x[3]) + '</td></tr>').join('') + '<tr><td colspan="3"><b>Total</b></td><td class="num"><b>' + eur(pr.total) + '</b></td></tr></tbody></table></div>';
+  return h + '</div>';
+}
+function lineRows(){
+  const f = D().form, pals = D().palets;
+  if (!f.lines.length) return '<p class="muted" style="margin:0 0 8px">Aún no has añadido palets a la carga.</p>';
+  return '<div class="cglines">' + f.lines.map((ln, i) => { const p = palById(ln.pid);
+    return '<div class="cgline"><i class="cgdot" style="background:' + PCOL[i % PCOL.length] + '"></i><select class="input" data-cgl="pid" data-i="' + i + '">' + pals.map(q => '<option value="' + q.id + '"' + (q.id === ln.pid ? ' selected' : '') + '>' + esc(q.name) + ' · ' + q.l + '×' + q.w + '×' + q.h + '</option>').join('') + '</select>'
+      + '<input class="input cgq" type="number" min="0" step="1" inputmode="numeric" data-cgl="qty" data-i="' + i + '" value="' + esc(ln.qty) + '" aria-label="Cantidad"><button type="button" class="btn btn-sm btn-danger" data-a="cgLineDel" data-i="' + i + '" aria-label="Quitar">✕</button></div>'; }).join('') + '</div>';
+}
+function palList(){
+  const pals = D().palets;
+  if (!pals.length) return '<p class="muted">Sin palets guardados.</p>';
+  return '<div class="tablebox"><table><thead><tr><th>Nombre</th><th class="num">L×A×H mm</th><th class="num">kg</th><th class="num">Apilado</th><th></th></tr></thead><tbody>' + pals.map(p => '<tr><td>' + esc(p.name) + (p.rot === false ? ' <span class="muted">(sin girar)</span>' : '') + '</td><td class="num">' + p.l + '×' + p.w + '×' + p.h + '</td><td class="num">' + fmt(p.peso) + '</td><td class="num">×' + (p.stack || 1) + '</td><td class="num"><button type="button" class="btn btn-sm" data-a="cgPalEdit" data-id="' + p.id + '">Editar</button> <button type="button" class="btn btn-sm btn-danger" data-a="cgPalDel" data-id="' + p.id + '">Borrar</button></td></tr>').join('') + '</tbody></table></div>';
+}
+function simView(){
+  const f = D().form, t = f.truck, p = f.price, cust = t.sel === 'custom';
+  let h = '<div class="split cgsplit"><div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Vehículo</h3><label class="f">Tipo<select class="input" data-cg="tsel">' + TRUCKS.map(x => '<option value="' + x.id + '"' + (x.id === t.sel ? ' selected' : '') + '>' + x.name + '</option>').join('') + '</select></label>'
+    + '<div class="cgg4">' + inp('tL', t.L, {l:'Largo (mm)', st:10}) + inp('tW', t.W, {l:'Ancho (mm)', st:10}) + inp('tH', t.H, {l:'Alto (mm)', st:10}) + inp('tP', t.P, {l:'Carga máx. (kg)', st:100}) + '</div>'
+    + inp('gap', f.gap, {l:'Holgura entre palets (mm)', st:5}) + '</div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Carga</h3><div id="cg_lines">' + lineRows() + '</div><div class="row cgadd"><select class="input" id="cg_addpal">' + D().palets.map(q => '<option value="' + q.id + '">' + esc(q.name) + ' · ' + q.l + '×' + q.w + '</option>').join('') + '</select><input class="input cgq" id="cg_addqty" type="number" min="1" value="1" inputmode="numeric" aria-label="Cantidad"><button type="button" class="btn btn-pri" data-a="cgLineAdd">Añadir</button></div></div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Destino y tarifa</h3><label class="f">Destino<select class="input" data-cg="pdest"><option value="">— sin destino guardado —</option>' + D().destinos.map(d => '<option value="' + d.id + '"' + (d.id === p.dest ? ' selected' : '') + '>' + esc(d.name) + '</option>').join('') + '</select></label>'
+    + inp('pname', p.name || '', {l:'Nombre del destino (para guardar)', t:'text', ph:'p. ej. Madrid'}) + '<div class="cgg3">' + inp('pkm', p.km, {l:'Distancia (km)'}) + '</div>'
+    + '<div class="cgrate"><label><input type="checkbox" data-cg="useT"' + (p.useT ? ' checked' : '') + '> Total por tráiler</label>' + inp('rT', p.rT, {l:'€ / tráiler', st:.01}) + '</div>'
+    + '<div class="cgrate"><label><input type="checkbox" data-cg="useM"' + (p.useM ? ' checked' : '') + '> Por metro</label>' + inp('rM', p.rM, {l:'€ / m', st:.01}) + '<label class="f">Metros según<select class="input" data-cg="mBase"><option value="len"' + (p.mBase === 'len' ? ' selected' : '') + '>Lineales ocupados</option><option value="ldm"' + (p.mBase === 'ldm' ? ' selected' : '') + '>LDM (huella ÷ ancho)</option></select></label></div>'
+    + '<div class="cgrate"><label><input type="checkbox" data-cg="useK"' + (p.useK ? ' checked' : '') + '> Por km</label>' + inp('rK', p.rK, {l:'€ / km', st:.01}) + '</div>'
+    + '<div class="row"><button type="button" class="btn" data-a="cgDestSave">Guardar destino y tarifa</button><button type="button" class="btn btn-danger" data-a="cgDestDel">Borrar destino</button></div></div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Crear palet</h3><div class="cgg4">' + inp('nname', '', {l:'Nombre', t:'text'}) + inp('nl', '', {l:'Largo (mm)', st:10}) + inp('nw', '', {l:'Ancho (mm)', st:10}) + inp('nh', '', {l:'Alto (mm)', st:10}) + inp('np', '', {l:'Peso (kg)'}) + inp('ns', 1, {l:'Apilable (niveles)'}) + '</div><label style="display:flex;gap:6px;align-items:center;margin:6px 0"><input type="checkbox" id="cg_nrot" checked> Se puede girar 90°</label><button type="button" class="btn btn-pri" data-a="cgPalAdd">Guardar palet</button></div>';
+  h += '<div class="card"><h3 style="margin:0 0 8px">Palets guardados</h3><div id="cg_pals">' + palList() + '</div></div>';
+  h += '</div><div id="cg_out">' + out() + '</div></div>';
+  h += '<div class="row" style="margin-top:10px"><button type="button" class="btn btn-pri" data-a="cgRegister">Registrar este envío</button><button type="button" class="btn" data-a="cgCopy">Copiar resumen</button></div>';
+  return h;
+}
+function regView(){
+  const E = D().envios;
+  const tot = E.reduce((s, e) => s + num(e.price), 0), tm = E.reduce((s, e) => s + num(e.usedLen) / 1000, 0);
+  let h = '<div class="kpis">' + kpi('Envíos registrados', E.length, '') + kpi('Coste total', eur(tot), '') + kpi('Coste medio por metro', tm > 0 ? eur(tot / tm) : '—', 'sobre metros lineales') + '</div>';
+  const by = {}; E.forEach(e => { const k = e.dest || '(sin destino)'; const o = by[k] || (by[k] = {n:0, c:0, m:0}); o.n++; o.c += num(e.price); o.m += num(e.usedLen) / 1000; });
+  const ks = Object.keys(by);
+  if (ks.length) h += '<div class="card"><h3 style="margin:0 0 8px">Por destino</h3><div class="tablebox"><table><thead><tr><th>Destino</th><th class="num">Envíos</th><th class="num">Coste</th><th class="num">€/m medio</th></tr></thead><tbody>' + ks.map(k => '<tr><td>' + esc(k) + '</td><td class="num">' + by[k].n + '</td><td class="num">' + eur(by[k].c) + '</td><td class="num">' + (by[k].m > 0 ? eur(by[k].c / by[k].m) : '—') + '</td></tr>').join('') + '</tbody></table></div></div>';
+  h += '<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">Registro de envíos</h3><span><button type="button" class="btn btn-sm" data-a="cgXls">Descargar Excel</button> <button type="button" class="btn btn-sm" data-a="cgImport">Importar datos del simulador</button></span></div>';
+  if (!E.length) h += '<p class="muted">Aún no hay envíos. Calcula una carga y pulsa «Registrar este envío».</p>';
+  else h += '<div class="tablebox"><table><thead><tr><th>Fecha</th><th>Destino</th><th>Vehículo</th><th class="num">Palets</th><th class="num">m lineales</th><th class="num">Precio</th><th class="num">€/m</th><th>Nota</th><th></th></tr></thead><tbody>'
+    + E.map(e => '<tr><td>' + esc(fmtDT ? fmtDT(e.ts) : e.ts) + '</td><td>' + esc(e.dest || '') + '</td><td>' + esc(e.truck || '') + '</td><td class="num">' + (e.loaded || 0) + (e.total > e.loaded ? '/' + e.total : '') + '</td><td class="num">' + m2(num(e.usedLen)) + '</td><td class="num">' + eur(num(e.price)) + '</td><td class="num">' + (num(e.usedLen) > 0 ? eur(num(e.price) / (num(e.usedLen) / 1000)) : '—') + '</td><td>' + esc(e.note || '') + '</td><td class="num"><button type="button" class="btn btn-sm btn-danger" data-a="cgEnvDel" data-id="' + e.id + '">Borrar</button></td></tr>').join('') + '</tbody></table></div>';
+  return h + '</div>';
+}
+function view(){
+  if (!isBoss()) return '<div class="titlebar"><h2>Cargas</h2></div><div class="card"><p style="margin:0">Esta sección es solo para el encargado.</p></div>';
+  D();
+  return '<div class="titlebar"><h2>Cargas</h2><span class="sub">Simulador de carga de camión, tarifas y registro de envíos</span></div>'
+    + '<div class="row cgtabs"><button type="button" class="btn ' + (SUB === 'sim' ? 'btn-dark' : '') + '" data-a="cgSub" data-s="sim">Simulador</button><button type="button" class="btn ' + (SUB === 'reg' ? 'btn-dark' : '') + '" data-a="cgSub" data-s="reg">Registro de envíos</button></div>'
+    + (SUB === 'sim' ? simView() : regView());
+}
+function refreshOut(){ const el = document.getElementById('cg_out'); if (el) el.innerHTML = out(); }
+function rerender(){ if (UI.tab === 'carg') render(); }
+
+/* ---------- eventos de campos ---------- */
+function setField(id, el){
+  const f = D().form, t = f.truck, p = f.price, v = el.type === 'checkbox' ? el.checked : el.value;
+  if (id === 'tsel') { const tr = TRUCKS.find(x => x.id === v); t.sel = v; if (tr && tr.L) { t.L = tr.L; t.W = tr.W; t.H = tr.H; t.P = tr.P; } rerender(); persist(); return; }
+  if (['tL', 'tW', 'tH', 'tP'].includes(id)) { t[id.slice(1)] = v; t.sel = 'custom'; const s = document.querySelector('[data-cg="tsel"]'); if (s) s.value = 'custom'; }
+  else if (id === 'gap') f.gap = v;
+  else if (id === 'pdest') { p.dest = v; const d = destById(v); if (d) { p.name = d.name; p.km = d.km; p.rT = d.rT; p.rM = d.rM; p.rK = d.rK; p.useT = d.useT !== false; p.useM = d.useM !== false; p.useK = d.useK !== false; p.mBase = d.mBase || 'len'; } rerender(); persist(); return; }
+  else if (id === 'pname') p.name = v;
+  else if (id === 'pkm') p.km = v;
+  else if (['rT', 'rM', 'rK'].includes(id)) p[id] = v;
+  else if (['useT', 'useM', 'useK'].includes(id)) p[id] = v;
+  else if (id === 'mBase') p.mBase = v;
+  else return;
+  refreshOut(); save(true);
+}
+document.addEventListener('input', ev => { const el = ev.target; if (!el || !el.dataset) return;
+  if (el.dataset.cg && el.dataset.cg !== 'tsel' && el.dataset.cg !== 'pdest' && el.type !== 'checkbox' && el.tagName !== 'SELECT' && !el.dataset.cg.startsWith('n')) setField(el.dataset.cg, el);
+  else if (el.dataset.cgl === 'qty') { D().form.lines[+el.dataset.i].qty = el.value; refreshOut(); save(true); } });
+document.addEventListener('change', ev => { const el = ev.target; if (!el || !el.dataset) return;
+  if (el.dataset.cg && !el.dataset.cg.startsWith('n')) { setField(el.dataset.cg, el); if (!['tsel', 'pdest'].includes(el.dataset.cg)) persist(); }
+  else if (el.dataset.cgl === 'pid') { D().form.lines[+el.dataset.i].pid = el.value; rerender(); persist(); }
+  else if (el.dataset.cgl === 'qty') persist(); });
+
+/* ---------- acciones ---------- */
+const boss = () => { if (!isBoss()) { toast('Solo el responsable puede cambiar esto'); return false; } return true; };
+const gv = id => { const e = document.getElementById(id); return e ? e.value : ''; };
+const act = {
+  cgSub: d => { SUB = d.s === 'reg' ? 'reg' : 'sim'; render(); },
+  cgLineAdd: () => { if (!boss()) return; const pid = gv('cg_addpal'), q = Math.max(1, Math.floor(num(gv('cg_addqty')))); if (!pid) return toast('Primero crea un palet');
+    const ex = D().form.lines.find(l => l.pid === pid); if (ex) ex.qty = num(ex.qty) + q; else D().form.lines.push({pid:pid, qty:q}); rerender(); persist(); },
+  cgLineDel: d => { if (!boss()) return; D().form.lines.splice(+d.i, 1); rerender(); persist(); },
+  cgPalAdd: () => { if (!boss()) return; const name = gv('cg_nname').trim(), l = num(gv('cg_nl')), w = num(gv('cg_nw')), h = num(gv('cg_nh'));
+    if (!name || !(l > 0 && w > 0 && h > 0)) return toast('Pon nombre y las tres medidas en mm');
+    const o = {id:nid(), name:name, l:Math.round(l), w:Math.round(w), h:Math.round(h), peso:num(gv('cg_np')), stack:Math.max(1, Math.floor(num(gv('cg_ns'))) || 1), rot:document.getElementById('cg_nrot').checked, u:ts()};
+    D().palets.push(o); persist(); toast('Palet guardado'); rerender(); },
+  cgPalEdit: d => { if (!boss()) return; const p = palById(d.id); if (!p) return;
+    openDlg('<h2>Editar palet</h2><div class="cgg4"><label class="f">Nombre<input class="input" id="cge_n" value="' + esc(p.name) + '"></label><label class="f">Largo (mm)<input class="input" id="cge_l" type="number" value="' + p.l + '"></label><label class="f">Ancho (mm)<input class="input" id="cge_w" type="number" value="' + p.w + '"></label><label class="f">Alto (mm)<input class="input" id="cge_h" type="number" value="' + p.h + '"></label><label class="f">Peso (kg)<input class="input" id="cge_p" type="number" value="' + p.peso + '"></label><label class="f">Niveles<input class="input" id="cge_s" type="number" value="' + (p.stack || 1) + '"></label></div><label style="display:flex;gap:6px"><input type="checkbox" id="cge_r"' + (p.rot !== false ? ' checked' : '') + '> Se puede girar 90°</label>'
+      + btnRow('cgPalEditYes', 'Guardar'), {id:p.id}); },
+  cgPalEditYes: () => { const p = palById(DLG.id); if (!p || !boss()) return; const l = num(gv('cge_l')), w = num(gv('cge_w')), h = num(gv('cge_h')), n = gv('cge_n').trim();
+    if (!n || !(l > 0 && w > 0 && h > 0)) return dlgErr('Pon nombre y medidas válidas');
+    Object.assign(p, {name:n, l:Math.round(l), w:Math.round(w), h:Math.round(h), peso:num(gv('cge_p')), stack:Math.max(1, Math.floor(num(gv('cge_s'))) || 1), rot:document.getElementById('cge_r').checked}); touch(p); dlg.close(); persist(); rerender(); },
+  cgPalDel: d => { if (!boss()) return; const p = palById(d.id); if (!p) return;
+    openDlg('<h2>Borrar palet</h2><p style="margin:0">¿Borrar «' + esc(p.name) + '»? Se quita también de la carga actual.</p>' + btnRow('cgPalDelYes', 'Borrar', 'btn-danger'), {id:p.id}); },
+  cgPalDelYes: () => { if (!boss()) return; const id = DLG.id, c = D(); c.palets = c.palets.filter(p => p.id !== id); c.del[id] = ts(); c.form.lines = c.form.lines.filter(l => l.pid !== id); dlg.close(); persist(); rerender(); },
+  cgDestSave: () => { if (!boss()) return; const p = D().form.price, name = String(p.name || '').trim(); if (!name) return toast('Escribe el nombre del destino');
+    let d = D().destinos.find(x => x.id === p.dest) || D().destinos.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!d) { d = {id:nid()}; D().destinos.push(d); }
+    Object.assign(d, {name:name, km:num(p.km), rT:num(p.rT), rM:num(p.rM), rK:num(p.rK), useT:!!p.useT, useM:!!p.useM, useK:!!p.useK, mBase:p.mBase}); touch(d); p.dest = d.id; persist(); toast('Destino guardado'); rerender(); },
+  cgDestDel: () => { if (!boss()) return; const p = D().form.price, d = destById(p.dest); if (!d) return toast('Elige un destino guardado');
+    const c = D(); c.destinos = c.destinos.filter(x => x.id !== d.id); c.del[d.id] = ts(); p.dest = ''; persist(); toast('Destino borrado'); rerender(); },
+  cgRegister: () => { if (!boss()) return; const r = calc(); if (!r) return toast('No hay carga que registrar'); const pr = price(r), f = D().form, d = destById(f.price.dest);
+    const tr = TRUCKS.find(x => x.id === f.truck.sel), name = String(f.price.name || (d && d.name) || '').trim();
+    openDlg('<h2>Registrar envío</h2><label class="f">Destino<input class="input" id="cgr_d" value="' + esc(name) + '"></label><label class="f">Nota (opcional)<input class="input" id="cgr_n" placeholder="Pedido, matrícula, transportista…"></label><p class="hint">' + r.loaded + ' palets · ' + m2(r.usedLen) + ' m · ' + eur(pr.total) + '</p>' + btnRow('cgRegisterYes', 'Registrar')); },
+  cgRegisterYes: () => { const r = calc(); if (!r || !boss()) return; const pr = price(r), f = D().form, tr = TRUCKS.find(x => x.id === f.truck.sel);
+    const lines = f.lines.map(l => { const p = palById(l.pid); return p ? l.qty + '× ' + p.name : ''; }).filter(Boolean).join(', ');
+    D().envios.unshift({id:nid(), ts:ts(), dest:gv('cgr_d').trim(), note:gv('cgr_n').trim(), truck:tr && tr.id !== 'custom' ? tr.name : 'Personalizado ' + f.truck.L + '×' + f.truck.W, loaded:r.loaded, total:r.totalQty, usedLen:Math.round(r.usedLen), ldm:Math.round(r.ldm), price:Math.round(pr.total * 100) / 100, km:pr.km, palets:lines, u:ts()});
+    dlg.close(); persist(); toast('Envío registrado'); SUB = 'reg'; render(); },
+  cgEnvDel: d => { if (!boss()) return; openDlg('<h2>Borrar envío</h2><p style="margin:0">¿Quitar este envío del registro?</p>' + btnRow('cgEnvDelYes', 'Borrar', 'btn-danger'), {id:d.id}); },
+  cgEnvDelYes: () => { if (!boss()) return; const id = DLG.id, c = D(); c.envios = c.envios.filter(e => e.id !== id); c.del[id] = ts(); dlg.close(); persist(); rerender(); },
+  cgCopy: () => { const r = calc(); if (!r) return; const pr = price(r), L = ['Palets cargados: ' + r.loaded + ' de ' + r.totalQty, 'Metros lineales ocupados: ' + m2(r.usedLen) + ' m', 'Metros libres: ' + m2(Math.max(0, r.free)) + ' m', 'LDM: ' + m2(r.ldm) + ' m', 'Peso: ' + fmt(r.weight) + ' kg'];
+    if (pr.total > 0) L.push('Precio estimado: ' + eur(pr.total) + ' (' + eur(r.usedLen > 0 ? pr.total / (r.usedLen / 1000) : 0) + ' por metro lineal)');
+    const tx = L.join('\n'); if (navigator.clipboard) navigator.clipboard.writeText(tx).then(() => toast('Resumen copiado'), () => toast('No se pudo copiar')); else toast('No se pudo copiar'); },
+  cgXls: () => { const E = D().envios; const rows = [['Fecha', 'Destino', 'Vehículo', 'Palets cargados', 'Palets pedidos', 'Metros lineales', 'LDM', 'Km', 'Precio €', '€/m lineal', 'Palets', 'Nota']]
+      .concat(E.map(e => [{d:e.ts, t:true}, e.dest || '', e.truck || '', e.loaded || 0, e.total || 0, Math.round(num(e.usedLen)) / 1000, Math.round(num(e.ldm)) / 1000, num(e.km), num(e.price), num(e.usedLen) > 0 ? Math.round(num(e.price) / (num(e.usedLen) / 1000) * 100) / 100 : '', e.palets || '', e.note || '']));
+    saveFile('envios-cargas_' + stamp() + '.xlsx', xlsxBlob([{name:'Envíos', rows:rows}]), 'Excel exportado'); },
+  cgImport: () => { if (!boss()) return;
+    openDlg('<h2>Importar datos del simulador</h2><p style="margin:0 0 8px">Pega aquí el texto que genera el botón «Exportar mis datos» del simulador, o elige el archivo .json. Se añaden a lo que ya hay, sin borrar nada.</p><textarea class="input" id="cgi_t" rows="6" style="width:100%"></textarea><input type="file" id="cgi_f" accept=".json,.txt" style="margin-top:6px">' + btnRow('cgImportYes', 'Importar'));
+    const fi = document.getElementById('cgi_f'); if (fi) fi.addEventListener('change', () => { const f = fi.files[0]; if (f) f.text().then(t => { document.getElementById('cgi_t').value = t; }); }); },
+  cgImportYes: () => { let o; try { o = JSON.parse(gv('cgi_t')); } catch (e) { return dlgErr('El texto no es válido'); } if (!boss()) return;
+    const n = importData(o); if (!n) return dlgErr('No se ha encontrado ningún dato'); dlg.close(); toast('Importados ' + n + ' elementos'); rerender(); }
+};
+function importData(o){
+  if (!o || typeof o !== 'object') return 0; const c = D(); let n = 0;
+  (o.palets || []).forEach(p => { if (!p || !p.name || !(num(p.l) > 0)) return; if (c.palets.some(x => x.name === p.name && x.l == p.l && x.w == p.w && x.h == p.h)) return;
+    c.palets.push({id:nid(), name:String(p.name), l:Math.round(num(p.l)), w:Math.round(num(p.w)), h:Math.round(num(p.h)), peso:num(p.peso), stack:Math.max(1, Math.floor(num(p.stack)) || 1), rot:p.rot !== false, u:ts()}); n++; });
+  (o.destinos || []).forEach(d => { if (!d || !d.name || c.destinos.some(x => x.name.toLowerCase() === String(d.name).toLowerCase())) return;
+    c.destinos.push({id:nid(), name:String(d.name), km:num(d.km), rT:num(d.rT), rM:num(d.rM), rK:num(d.rK), useT:d.useT !== false, useM:d.useM !== false, useK:d.useK !== false, mBase:d.mBase === 'ldm' ? 'ldm' : 'len', u:ts()}); n++; });
+  (o.envios || []).forEach(e => { if (!e) return; let t = e.ts; if (typeof t === 'number' || /^\d+$/.test(String(t))) t = new Date(+t).toISOString(); else if (!t && e.date) t = new Date(e.date).toISOString(); if (!t || isNaN(new Date(t))) return;
+    if (c.envios.some(x => x.ts === t && x.dest === String(e.dest || '') && num(x.price) === num(e.price))) return;
+    c.envios.push({id:nid(), ts:String(t), dest:String(e.dest || ''), note:String(e.note || e.ref || ''), truck:String(e.truck || e.veh || ''), loaded:num(e.loaded), total:num(e.total), usedLen:num(e.usedLen), ldm:num(e.ldm), price:num(e.price), km:num(e.km), palets:String(e.palets || ''), u:ts()}); n++; });
+  c.envios.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  if (n) persist(); return n;
+}
+return {apply:apply, view:view, act:act, subscribe:subscribe, importData:importData, D:D, plan:plan, calc:calc, price:price, merge:mergeIn, pushNow:push};
+})();
+VIEWS.carg = CG.view;
+Object.assign(A, CG.act);
+
 /* ================= Barra inferior para móvil y menú «Más» con botones grandes ================= */
-const OPHIDE = new Set(['ped', 'naves']);
+const OPHIDE = new Set(['ped', 'naves', 'carg']);
 /* con la clave de operario se ocultan los botones que solo puede usar el responsable */
 function opTidy(){ if (!isOp()) return; document.querySelectorAll('#app [data-a], header [data-a], .devfoot [data-a]').forEach(el => { if (OP_BLOCK.has(el.dataset.a)) el.hidden = true; }); }
 const BN_ICO = {
@@ -16401,7 +16913,7 @@ const BN_ICO = {
 const MORE_TABS = [['ini', 'Inicio', 'Lo que hay que hacer hoy'], ['pda', 'PDA · escanear', 'Ubicar, recoger, mover y consultar'], ['entr', 'Ubicar', 'Registrar una entrada con formulario'], ['mapa', 'Mapa', 'Ver el almacén en 3D'],
   ['comp', 'Pedidos completos', 'Listos para preparar'], ['inc', 'Pedidos incompletos', 'Esperando algún PT'], ['muelle', 'Muelle', 'Preparado, por cargar'], ['lst', 'Listados', 'Listas de recogida'],
   ['sal', 'Salidas sueltas', 'Sacar material sin pedido'], ['ubic', 'Ubicaciones', 'Tabla de todas las ubicaciones'], ['mov', 'Movimientos', 'Historial de entradas y salidas'], ['inv', 'Inventario', 'Recuento y ocupación'],
-  ['ped', 'Importar pedidos', 'Excel del ERP'], ['naves', 'Naves y almacenes', 'Estanterías, conexión y clientes']];
+  ['ped', 'Importar pedidos', 'Excel del ERP'], ['carg', 'Cargas', 'Simulador de carga, tarifas y envíos'], ['naves', 'Naves y almacenes', 'Estanterías, conexión y clientes']];
 function bnavInit(){
   if (document.getElementById('bnav')) return;
   const n = document.createElement('nav'); n.id = 'bnav'; n.className = 'bnav'; n.setAttribute('aria-label', 'Menú rápido');
